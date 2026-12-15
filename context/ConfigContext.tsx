@@ -210,6 +210,8 @@ const MARBELLA_HOLIDAYS_2026 = [
 
 const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
 
+
+
 export function ConfigProvider({ children }: { children: React.ReactNode }) {
     const [services, setServices] = useState<Service[]>(() => {
         if (typeof window === 'undefined') return [];
@@ -342,12 +344,12 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                 Promise.all([
                     supabase.from('faqs').select('*'),
                     supabase.from('team').select('*'),
-                    supabase.from('bookings').select('*').order('created_at', { ascending: false }),
+                    fetchAllRows('bookings', 'created_at'),
                     supabase.from('reviews').select('*').order('date', { ascending: false }),
-                    supabase.from('clinical_records').select('*').order('date', { ascending: false }),
+                    fetchAllRows('clinical_records', 'date'),
                     supabase.from('gallery').select('*'),
                     supabase.from('expense_categories').select('*'),
-                    supabase.from('expenses').select('*').order('created_at', { ascending: false })
+                    fetchAllRows('expenses', 'created_at')
                 ]).then(([
                     { data: faqsData },
                     { data: teamData },
