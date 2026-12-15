@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useConfig } from '@/context/ConfigContext';
 import { Check, Search, X } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
@@ -48,6 +48,9 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
     const [query, setQuery] = useState('');
     const [active, setActive] = useState<string>('all');
     const [selectedIds, setSelectedIds] = useState<string[]>(() => initialSelected.map(s => s.id));
+    // En tablet/computadora la lista tiene su propio scroll: al filtrar, volver arriba.
+    const listRef = useRef<HTMLDivElement>(null);
+    const listToTop = () => listRef.current?.scrollTo({ top: 0 });
 
     const toServices = (ids: string[]) => ids
         .map(id => services.find(s => s.id === id))
@@ -77,7 +80,7 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
         <button
             key={key}
             type="button"
-            onClick={() => setActive(key)}
+            onClick={() => { setActive(key); listToTop(); }}
             aria-pressed={activeKey === key}
             className={`shrink-0 rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-[0.18em] transition-all ${activeKey === key
                 ? 'border-stone-800 bg-stone-800 text-cream-50'
@@ -103,25 +106,30 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
                     <input
                         type="search"
                         value={query}
-                        onChange={e => setQuery(e.target.value)}
+                        onChange={e => { setQuery(e.target.value); listToTop(); }}
                         placeholder={t('site.search_placeholder')}
                         className="w-full bg-transparent text-sm text-stone-700 outline-none placeholder:text-stone-400"
                     />
                     {query && (
-                        <button type="button" onClick={() => setQuery('')} aria-label={t('site.clear_search')} className="text-stone-400 hover:text-stone-700">
+                        <button type="button" onClick={() => { setQuery(''); listToTop(); }} aria-label={t('site.clear_search')} className="text-stone-400 hover:text-stone-700">
                             <X className="h-4 w-4" />
                         </button>
                     )}
                 </label>
                 {groups.length > 1 && (
-                    <div className={`-mx-6 mt-4 flex gap-2 overflow-x-auto px-6 md:-mx-8 md:px-8 ${hideScrollbar}`}>
+                    <div className={`-mx-6 mt-4 flex gap-2 overflow-x-auto px-6 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 ${hideScrollbar}`}>
                         {chip('all', t('site.all'))}
                         {groups.map(g => chip(g.key, getCategoryLabel(g.key, g.services, language, t)))}
                     </div>
                 )}
             </div>
 
-            {/* Servicios agrupados por categoría */}
+            {/* Servicios agrupados por categoría (desde tablet, con scroll propio) */}
+            <div
+                ref={listRef}
+                data-service-list
+                className="md:-mr-4 md:max-h-[max(16rem,calc(100svh_-_32rem))] md:overflow-y-auto md:pr-4 [scrollbar-color:#D4B65B_transparent] [scrollbar-width:thin]"
+            >
             {visible.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-stone-300 p-8 text-center">
                     <p className="text-sm text-stone-500">{t('site.no_results')}</p>
@@ -137,7 +145,7 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
                 <div className="space-y-8">
                     {visible.map(group => (
                         <div key={group.key}>
-                            <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.28em] text-gold-600">
+                            <p className="mb-1 py-2 text-[10px] font-bold uppercase tracking-[0.28em] text-gold-600 md:sticky md:top-0 md:z-[1] md:bg-white">
                                 {group.key === PROMO_CATEGORY && <span aria-hidden>✦ </span>}
                                 {getCategoryLabel(group.key, group.services, language, t)}
                             </p>
@@ -191,6 +199,7 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
                     ))}
                 </div>
             )}
+            </div>
 
             {/* Resumen de la selección */}
             <div className="sticky bottom-0 z-10 -mx-6 -mb-6 rounded-b-3xl border-t border-stone-200/80 bg-white/95 px-6 py-4 backdrop-blur-sm md:-mx-8 md:-mb-8 md:px-8">

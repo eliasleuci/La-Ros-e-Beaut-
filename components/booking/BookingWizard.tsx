@@ -188,7 +188,7 @@ export function BookingWizard({ initialServiceIds = [] }: BookingWizardProps) {
                                         disabled={!clickable}
                                         onClick={() => (s.key === 'date' ? goToDate() : setStep(s.key))}
                                         aria-current={isCurrent ? 'step' : undefined}
-                                        className={`flex w-full flex-col items-center gap-2 px-2 py-4 text-center sm:flex-row sm:justify-center sm:gap-3 sm:py-5 ${clickable ? 'cursor-pointer hover:bg-cream-50' : 'cursor-default'} ${isCurrent ? 'shadow-[inset_0_-2px_0_#C5A02E]' : ''}`}
+                                        className={`flex w-full flex-col items-center gap-2 px-2 py-4 text-center sm:flex-row sm:justify-center sm:gap-3 sm:py-4 ${clickable ? 'cursor-pointer hover:bg-cream-50' : 'cursor-default'} ${isCurrent ? 'shadow-[inset_0_-2px_0_#C5A02E]' : ''}`}
                                     >
                                         <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${isDone
                                             ? 'border-gold-500 bg-gold-500 text-white'
