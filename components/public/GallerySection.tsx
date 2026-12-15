@@ -3,6 +3,7 @@
 import React from 'react';
 import { useConfig } from '@/context/ConfigContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { SectionHeading } from '@/components/site/SectionHeading';
 
 export function GallerySection() {
     const { galleryImages } = useConfig();
@@ -11,26 +12,29 @@ export function GallerySection() {
     if (galleryImages.length === 0) return null;
 
     return (
-        <section className="w-full mt-24">
-            <div className="text-center md:text-left mb-10">
-                <h2 className="text-sm font-bold tracking-[0.2em] text-stone-400 uppercase mb-4">{t('common.gallery')}</h2>
-                <h3 className="text-3xl font-serif text-stone-800 italic">{t('common.results')}</h3>
-            </div>
+        <section id="galeria" className="scroll-mt-20 py-20 md:py-28">
+            <div className="mx-auto max-w-6xl px-6">
+                <SectionHeading
+                    eyebrow={t('site.gallery_eyebrow')}
+                    title={t('site.gallery_title')}
+                    accent={t('site.gallery_title_accent')}
+                />
 
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                {galleryImages.map((img, idx) => (
-                    <div
-                        key={idx}
-                        className="aspect-[4/5] bg-stone-200 overflow-hidden"
-                    >
-                        <img
-                            src={img}
-                            alt={`Trabajo ${idx + 1}`}
-                            className="w-full h-full object-cover grayscale hover:grayscale-0 transition-all duration-700"
-                            loading="lazy"
-                        />
-                    </div>
-                ))}
+                <div className="mt-12 grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-5">
+                    {galleryImages.map((img, idx) => (
+                        <div
+                            key={idx}
+                            className={`group overflow-hidden rounded-3xl bg-cream-100 ${idx === 0 && galleryImages.length % 2 === 1 ? 'col-span-2 aspect-[4/3] md:col-span-1 md:aspect-[4/5]' : 'aspect-[4/5]'}`}
+                        >
+                            <img
+                                src={img}
+                                alt={`${t('site.gallery_eyebrow')} ${idx + 1}`}
+                                className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                                loading="lazy"
+                            />
+                        </div>
+                    ))}
+                </div>
             </div>
         </section>
     );

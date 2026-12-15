@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { BrandLogo, LanguageToggle } from '@/components/site/SiteHeader';
 import { Calendar } from '@/components/booking/Calendar';
 import { ServiceSelection, Service } from '@/components/booking/ServiceSelection';
 import { useConfig, Booking } from '@/context/ConfigContext';
@@ -492,7 +492,7 @@ function MiTurno() {
                     <Message text={modeMessage[mode]} />
                     {mode === 'cancelled' || mode === 'past' ? (
                         <Link
-                            href="/"
+                            href="/reservar"
                             className="block w-full text-center px-6 py-3 rounded-xl bg-[#C5A02E] text-white hover:bg-[#A68626] shadow-md text-[10px] uppercase tracking-widest font-bold transition-all"
                         >
                             {t('manage.book_new')}
@@ -510,13 +510,11 @@ function MiTurno() {
 
 function PageShell({ children }: { children: React.ReactNode }) {
     return (
-        <div className="min-h-screen bg-[#F7F5F2] py-10 px-4">
+        <div className="min-h-screen bg-cream-50 py-8 px-4">
             <div className="max-w-md mx-auto">
                 <div className="flex items-center justify-between mb-8">
-                    <Link href="/" className="font-serif font-bold tracking-widest text-lg">
-                        <span className="bg-gradient-to-r from-[#BF953F] via-[#D4AF37] to-[#8A6E2F] bg-clip-text text-transparent">BEAUTY ROOM</span>
-                    </Link>
-                    <LanguageSwitcher />
+                    <BrandLogo />
+                    <LanguageToggle />
                 </div>
                 <Card className="animate-in fade-in duration-300">{children}</Card>
             </div>

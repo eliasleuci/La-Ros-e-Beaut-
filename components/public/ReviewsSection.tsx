@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
 import { useConfig } from '@/context/ConfigContext';
 import { formatDate } from '@/utils/date-helpers';
 import { useLanguage } from '@/context/LanguageContext';
+import { SectionHeading } from '@/components/site/SectionHeading';
+import { btnDark, btnLight, btnOutline, card } from '@/components/site/styles';
 
 export function ReviewsSection() {
     const { t } = useLanguage();
@@ -33,58 +33,58 @@ export function ReviewsSection() {
         }, 2000);
     };
 
+    const inputClass = 'w-full border-b border-stone-300 bg-transparent py-3 text-stone-800 outline-none transition-colors placeholder:text-stone-400 focus:border-gold-500';
+    const labelClass = 'block text-[11px] font-bold uppercase tracking-[0.22em] text-stone-500';
+
     return (
-        <section className="py-20 bg-cream-50">
-            <div className="max-w-4xl mx-auto px-6">
-                <div className="text-center mb-16">
-                    <h2 className="text-sm font-bold tracking-[0.2em] text-[#C5A02E] uppercase mb-4">{t('common.reviews')}</h2>
-                    <h3 className="text-3xl md:text-5xl font-serif text-stone-800 italic">{t('reviews.title')}</h3>
-                </div>
+        <section id="opiniones" className="scroll-mt-20 bg-cream-100/70 py-20 md:py-28">
+            <div className="mx-auto max-w-6xl px-6">
+                <SectionHeading center eyebrow={t('site.reviews_eyebrow')} title={t('reviews.title')} />
 
                 {reviews.length === 0 ? (
-                    <div className="text-center py-10 bg-white/50 rounded-2xl border border-stone-100 mb-12">
-                        <p className="text-stone-500 italic">{t('reviews.empty') || 'Sé el primero en compartir tu experiencia.'}</p>
-                    </div>
+                    <p className="mx-auto mt-10 max-w-md text-center font-serif text-xl italic text-stone-500">
+                        {t('reviews.empty') || 'Sé el primero en compartir tu experiencia.'}
+                    </p>
                 ) : (
-                    <div className="grid md:grid-cols-2 gap-8 mb-16">
+                    <div className="mt-12 grid gap-6 md:grid-cols-2">
                         {reviews.slice(0, 4).map((review) => (
-                            <div key={review.id} className="bg-white p-8 rounded-2xl shadow-soft-xl border border-stone-100">
-                                <div className="flex gap-1 mb-4 text-[#C5A02E] text-lg">
+                            <figure key={review.id} className={`${card} p-8`}>
+                                <div className="flex gap-1 text-lg text-gold-500" aria-label={`${review.rating}/5`}>
                                     {[...Array(5)].map((_, i) => (
                                         <span key={i}>{i < review.rating ? '★' : '☆'}</span>
                                     ))}
                                 </div>
-                                <p className="text-stone-600 italic mb-6 leading-relaxed">"{review.comment}"</p>
-                                <div className="flex justify-between items-center border-t border-stone-100 pt-4">
-                                    <span className="font-bold text-stone-800 font-serif">{review.clientName}</span>
-                                    <span className="text-xs text-stone-400 uppercase tracking-widest">{formatDate(new Date(review.date))}</span>
-                                </div>
-                            </div>
+                                <blockquote className="mt-5 font-serif text-lg italic leading-relaxed text-stone-700">“{review.comment}”</blockquote>
+                                <figcaption className="mt-6 flex items-center justify-between border-t border-stone-100 pt-4">
+                                    <span className="font-serif text-stone-800">{review.clientName}</span>
+                                    <span className="text-[11px] uppercase tracking-[0.2em] text-stone-400">{formatDate(new Date(review.date))}</span>
+                                </figcaption>
+                            </figure>
                         ))}
                     </div>
                 )}
 
-                <div className="text-center">
+                <div className="mt-10 text-center">
                     {!isFormOpen ? (
-                        <Button variant="outline" onClick={() => setIsFormOpen(true)}>
+                        <button className={btnOutline} onClick={() => setIsFormOpen(true)}>
                             {t('reviews.leave_review') || 'Dejar una Reseña'}
-                        </Button>
+                        </button>
                     ) : (
-                        <Card className="max-w-lg mx-auto bg-white border-gold-200 shadow-xl">
+                        <div className={`${card} mx-auto max-w-lg p-8 md:p-10 text-left animate-in fade-in slide-in-from-bottom-2 duration-300`}>
                             {isSubmitted ? (
-                                <div className="py-12 text-center text-green-600">
-                                    <span className="text-4xl block mb-4">✓</span>
-                                    <p className="text-xl font-serif">{t('reviews.thanks')}</p>
+                                <div className="py-10 text-center">
+                                    <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold-500/10 text-2xl text-gold-600">✓</span>
+                                    <p className="mt-4 font-serif text-xl text-stone-800">{t('reviews.thanks')}</p>
                                 </div>
                             ) : (
-                                <form onSubmit={handleSubmit} className="space-y-6 text-left">
-                                    <h4 className="text-xl font-serif text-center mb-6">{t('reviews.share')}</h4>
+                                <form onSubmit={handleSubmit} className="space-y-7">
+                                    <h3 className="text-center font-serif text-2xl text-stone-800">{t('reviews.share')}</h3>
 
                                     <div>
-                                        <label className="block text-xs uppercase tracking-widest text-stone-500 mb-2">{t('reviews.name')}</label>
+                                        <label className={labelClass}>{t('reviews.name')}</label>
                                         <input
                                             required
-                                            className="w-full p-3 bg-cream-50 rounded-lg border border-stone-200 focus:border-gold-400 outline-none"
+                                            className={inputClass}
                                             value={formData.name}
                                             onChange={e => setFormData({ ...formData, name: e.target.value })}
                                             placeholder={t('reviews.name_placeholder')}
@@ -92,42 +92,44 @@ export function ReviewsSection() {
                                     </div>
 
                                     <div>
-                                        <label className="block text-xs uppercase tracking-widest text-stone-500 mb-2">{t('reviews.rating')}</label>
-                                        <div className="flex gap-2 text-3xl cursor-pointer text-gold-400">
+                                        <label className={labelClass}>{t('reviews.rating')}</label>
+                                        <div className="mt-2 flex gap-2 text-3xl text-gold-500">
                                             {[1, 2, 3, 4, 5].map((star) => (
-                                                <span
+                                                <button
+                                                    type="button"
                                                     key={star}
                                                     onClick={() => setFormData({ ...formData, rating: star })}
-                                                    className="hover:scale-110 transition-transform"
+                                                    className="transition-transform hover:scale-110"
+                                                    aria-label={`${star}/5`}
                                                 >
                                                     {star <= formData.rating ? '★' : '☆'}
-                                                </span>
+                                                </button>
                                             ))}
                                         </div>
                                     </div>
 
                                     <div>
-                                        <label className="block text-xs uppercase tracking-widest text-stone-500 mb-2">{t('reviews.comment')}</label>
+                                        <label className={labelClass}>{t('reviews.comment')}</label>
                                         <textarea
                                             required
-                                            className="w-full p-3 bg-cream-50 rounded-lg border border-stone-200 focus:border-gold-400 outline-none min-h-[100px]"
+                                            className="mt-3 min-h-[110px] w-full rounded-2xl border border-stone-200 bg-cream-50 p-4 text-stone-800 outline-none transition-colors placeholder:text-stone-400 focus:border-gold-500"
                                             value={formData.comment}
                                             onChange={e => setFormData({ ...formData, comment: e.target.value })}
                                             placeholder={t('reviews.comment_placeholder')}
                                         />
                                     </div>
 
-                                    <div className="flex gap-4">
-                                        <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)} className="w-1/2">
+                                    <div className="flex gap-3">
+                                        <button type="button" onClick={() => setIsFormOpen(false)} className={`${btnLight} flex-1`}>
                                             {t('reviews.cancel')}
-                                        </Button>
-                                        <Button type="submit" variant="primary" className="w-1/2">
+                                        </button>
+                                        <button type="submit" className={`${btnDark} flex-1`}>
                                             {t('reviews.publish')}
-                                        </Button>
+                                        </button>
                                     </div>
                                 </form>
                             )}
-                        </Card>
+                        </div>
                     )}
                 </div>
             </div>

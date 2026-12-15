@@ -1,10 +1,18 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useConfig } from '@/context/ConfigContext';
-import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { Check, Search, X } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
-import { Button } from '@/components/ui/Button';
 import { parseDuration } from '@/utils/date-helpers';
 import { formatDurationLabel, getServicePrice, getTotalDuration } from '@/utils/booking-helpers';
+import {
+    PROMO_CATEGORY,
+    getCategoryLabel,
+    getServiceDescription,
+    getServiceName,
+    groupServicesByCategory,
+    serviceMatches,
+} from '@/utils/service-catalog';
+import { btnDark, hideScrollbar } from '@/components/site/styles';
 
 export interface Service {
     id: string;
@@ -24,6 +32,8 @@ interface ServiceSelectionProps {
     /** Se llama con los servicios elegidos, en el orden en que la clienta los marcó. */
     onContinue: (services: Service[]) => void;
     initialSelected?: Service[];
+    /** Avisa cada vez que cambia la selección (para el resumen "Tu cita"). */
+    onSelectionChange?: (services: Service[]) => void;
     /** Servicios que no se muestran (los que la cita ya tiene, al añadir servicios). */
     hiddenIds?: string[];
     /** Títulos alternativos (si no se pasan, los de la reserva normal). */
@@ -31,186 +41,173 @@ interface ServiceSelectionProps {
     subtitle?: string;
 }
 
-export function ServiceSelection({ onContinue, initialSelected = [], hiddenIds = [], title, subtitle }: ServiceSelectionProps) {
+export function ServiceSelection({ onContinue, initialSelected = [], onSelectionChange, hiddenIds = [], title, subtitle }: ServiceSelectionProps) {
     const { services: allServices, categoryOrder } = useConfig();
     const services = hiddenIds.length > 0 ? allServices.filter(s => !hiddenIds.includes(s.id)) : allServices;
     const { t, language } = useLanguage();
-    const [openCategory, setOpenCategory] = useState<string | null>(null);
+    const [query, setQuery] = useState('');
+    const [active, setActive] = useState<string>('all');
     const [selectedIds, setSelectedIds] = useState<string[]>(() => initialSelected.map(s => s.id));
 
-    const selectedServices = selectedIds
+    const toServices = (ids: string[]) => ids
         .map(id => services.find(s => s.id === id))
         .filter((s): s is Service => !!s);
+
+    const selectedServices = toServices(selectedIds);
     const totalDuration = getTotalDuration(selectedServices);
     const totalPrice = selectedServices.reduce((sum, s) => sum + getServicePrice(s), 0);
 
+    // El orden en que se marcan es el orden en que se encadenan los turnos.
     const toggleService = (id: string) => {
-        setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+        const next = selectedIds.includes(id) ? selectedIds.filter(x => x !== id) : [...selectedIds, id];
+        setSelectedIds(next);
+        onSelectionChange?.(toServices(next));
     };
 
-    // Group services by category
-    const groupedServices = services.reduce((acc, service) => {
-        // Handle Promotions category automatically (Virtual category)
-        if (service.promo_price) {
-            const promoKey = 'VIRTUAL_PROMO';
-            if (!acc[promoKey]) acc[promoKey] = [];
-            acc[promoKey].push(service);
-        }
+    const groups = useMemo(() => groupServicesByCategory(services, categoryOrder), [services, categoryOrder]);
+    const activeKey = groups.some(g => g.key === active) ? active : 'all';
 
-        const category = service.category || 'Otros';
-        if (!acc[category]) {
-            acc[category] = [];
-        }
-        acc[category].push(service);
-        return acc;
-    }, {} as Record<string, Service[]>);
+    // "Todos" muestra cada categoría una vez (los servicios en promo también están en su categoría).
+    const visible = groups
+        .filter(g => (activeKey === 'all' ? g.key !== PROMO_CATEGORY || groups.length === 1 : g.key === activeKey))
+        .map(g => ({ ...g, services: g.services.filter(s => serviceMatches(s, query)) }))
+        .filter(g => g.services.length > 0);
 
-    // Category display order: Use dynamic order if available, else fall back to alphabetic of what's available
-    const promoKey = 'VIRTUAL_PROMO';
-    const allCategories = Object.keys(groupedServices).filter(c => c !== promoKey);
-
-    const displayOrder = [
-        ...(groupedServices[promoKey] ? [promoKey] : []),
-        ...(categoryOrder.length > 0
-            ? [
-                ...categoryOrder,
-                ...allCategories.filter(c => !categoryOrder.includes(c))
-            ]
-            : [
-                'Micropigmentación',
-                'Lifting y Cejas',
-                'Tratamiento Facial',
-                'Tratamiento Corporal',
-                ...allCategories.filter(c => !['Micropigmentación', 'Lifting y Cejas', 'Tratamiento Facial', 'Tratamiento Corporal', 'Otros'].includes(c)),
-                'Otros'
-            ])
-    ];
-
-    const getTranslatedCategory = (cat: string, items: Service[]) => {
-        if (cat === 'VIRTUAL_PROMO') return t('common.categories.promotions') || (language === 'en' ? 'Promotions' : 'Promociones');
-
-        // First check if any service in this category has a category_en set
-        if (language === 'en') {
-            const firstWithEn = items.find(s => s.category_en);
-            if (firstWithEn?.category_en) return firstWithEn.category_en;
-        }
-
-        if (cat === 'Micropigmentación') return t('common.categories.micropig');
-        if (cat === 'Lifting y Cejas') return t('common.categories.lifting');
-        if (cat === 'Tratamiento Facial') return t('common.categories.facial');
-        if (cat === 'Tratamiento Corporal') return t('common.categories.corporal');
-        if (cat === 'Otros') return t('common.categories.others');
-        return cat;
-    };
-
-    const sortedCategories = displayOrder.filter(cat => groupedServices[cat]);
-
-    const toggleCategory = (category: string) => {
-        setOpenCategory(openCategory === category ? null : category);
-    };
+    const chip = (key: string, label: string) => (
+        <button
+            key={key}
+            type="button"
+            onClick={() => setActive(key)}
+            aria-pressed={activeKey === key}
+            className={`shrink-0 rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-[0.18em] transition-all ${activeKey === key
+                ? 'border-stone-800 bg-stone-800 text-cream-50'
+                : key === PROMO_CATEGORY
+                    ? 'border-gold-400/60 bg-gold-500/5 text-gold-600 hover:border-gold-500'
+                    : 'border-stone-200 bg-white text-stone-600 hover:border-gold-400'}`}
+        >
+            {label}
+        </button>
+    );
 
     return (
         <div className="space-y-6">
-            <div className="text-center">
-                <h2 className="text-2xl font-bold text-stone-800">{title || t('common.choose_treatment')}</h2>
-                <p className="text-stone-500 mt-2">{subtitle || t('common.select_category')}</p>
+            <div>
+                <h2 className="font-serif text-2xl text-stone-800 md:text-3xl">{title || t('common.choose_treatment')}</h2>
+                <p className="mt-1.5 text-sm text-stone-500">{subtitle || t('booking_multi.hint')}</p>
             </div>
 
-            <div className="space-y-4">
-                {sortedCategories.map((category) => (
-                    <div key={category} className={`${category === 'VIRTUAL_PROMO' ? 'shadow-md border-0' : 'border border-stone-200'} rounded-xl overflow-hidden bg-white`}>
-                        <button
-                            onClick={() => toggleCategory(category)}
-                            className={`w-full flex items-center justify-between p-5 text-left transition-colors ${openCategory === category ? 'bg-stone-50 text-stone-900' : 'bg-white text-stone-700 hover:bg-stone-50'
-                                }`}
-                        >
-                            <span className="font-serif text-xl font-medium flex items-center gap-3">
-                                {getTranslatedCategory(category, groupedServices[category])}
-                            </span>
-                            {openCategory === category ? (
-                                <ChevronUp className="w-5 h-5 text-stone-400" />
-                            ) : (
-                                <ChevronDown className="w-5 h-5 text-stone-400" />
-                            )}
+            {/* Buscador + categorías */}
+            <div>
+                <label className="flex items-center gap-3 border-b border-stone-300 pb-3 transition-colors focus-within:border-gold-500">
+                    <Search className="h-4 w-4 text-stone-400" strokeWidth={1.5} />
+                    <input
+                        type="search"
+                        value={query}
+                        onChange={e => setQuery(e.target.value)}
+                        placeholder={t('site.search_placeholder')}
+                        className="w-full bg-transparent text-sm text-stone-700 outline-none placeholder:text-stone-400"
+                    />
+                    {query && (
+                        <button type="button" onClick={() => setQuery('')} aria-label={t('site.clear_search')} className="text-stone-400 hover:text-stone-700">
+                            <X className="h-4 w-4" />
                         </button>
+                    )}
+                </label>
+                {groups.length > 1 && (
+                    <div className={`-mx-6 mt-4 flex gap-2 overflow-x-auto px-6 md:-mx-8 md:px-8 ${hideScrollbar}`}>
+                        {chip('all', t('site.all'))}
+                        {groups.map(g => chip(g.key, getCategoryLabel(g.key, g.services, language, t)))}
+                    </div>
+                )}
+            </div>
 
-                        {openCategory === category && (
-                            <div className="p-4 pt-0 border-t border-stone-100 bg-stone-50/50">
-                                <div className="grid gap-3 pt-4">
-                                    {groupedServices[category].map((service) => {
-                                        const isSelected = selectedIds.includes(service.id);
-                                        const minutes = parseDuration(service.duration);
-                                        return (
+            {/* Servicios agrupados por categoría */}
+            {visible.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-stone-300 p-8 text-center">
+                    <p className="text-sm text-stone-500">{t('site.no_results')}</p>
+                    <button
+                        type="button"
+                        onClick={() => { setQuery(''); setActive('all'); }}
+                        className="mt-3 text-[11px] font-bold uppercase tracking-[0.22em] text-gold-600 underline underline-offset-4"
+                    >
+                        {t('site.clear_search')}
+                    </button>
+                </div>
+            ) : (
+                <div className="space-y-8">
+                    {visible.map(group => (
+                        <div key={group.key}>
+                            <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.28em] text-gold-600">
+                                {group.key === PROMO_CATEGORY && <span aria-hidden>✦ </span>}
+                                {getCategoryLabel(group.key, group.services, language, t)}
+                            </p>
+                            <div className="divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200/80 bg-white">
+                                {group.services.map(service => {
+                                    const isSelected = selectedIds.includes(service.id);
+                                    const minutes = parseDuration(service.duration);
+                                    const description = getServiceDescription(service, language);
+                                    return (
                                         <button
-                                            key={service.id}
+                                            key={`${group.key}-${service.id}`}
+                                            type="button"
                                             onClick={() => toggleService(service.id)}
                                             aria-pressed={isSelected}
-                                            className={`group relative flex items-center justify-between p-4 rounded-lg transition-all text-left ${isSelected
-                                                ? 'border-2 border-[#C5A02E] bg-[#C5A02E]/5 shadow-md'
-                                                : service.promo_price
-                                                    ? 'bg-amber-50/50 shadow-sm hover:shadow-md hover:bg-amber-50 border-amber-100/50 border'
-                                                    : 'border border-stone-200 bg-white hover:border-[#C5A02E]/30 hover:shadow-md'
-                                                } hover:-translate-y-0.5`}
+                                            className={`flex w-full items-start gap-4 p-4 text-left transition-colors sm:p-5 ${isSelected ? 'bg-gold-500/[0.07]' : 'hover:bg-cream-50'}`}
                                         >
-                                            {service.promo_price && (
-                                                <div className="absolute -top-2 -right-2 bg-amber-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow-sm z-10">
-                                                    PROMO
-                                                </div>
-                                            )}
-                                            <span className={`mr-3 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${isSelected ? 'bg-[#C5A02E] border-[#C5A02E] text-white' : 'border-stone-300 text-transparent'}`}>
-                                                <Check className="w-3 h-3" strokeWidth={3} />
+                                            <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${isSelected ? 'border-gold-500 bg-gold-500 text-white' : 'border-stone-300 text-transparent'}`}>
+                                                <Check className="h-3.5 w-3.5" strokeWidth={3} />
                                             </span>
-                                            <div className="flex-1 pr-4">
-                                                <h4 className="font-medium text-stone-800 group-hover:text-stone-900 transition-colors">
-                                                    {language === 'en' && service.name_en ? service.name_en : service.name}
-                                                </h4>
-                                                {(service.description || service.description_en) && (
-                                                    <p className="text-sm text-stone-500 mt-1 font-light leading-snug">
-                                                        {language === 'en' && service.description_en ? service.description_en : service.description}
-                                                    </p>
+                                            <span className="min-w-0 flex-1">
+                                                <span className="flex items-start gap-2">
+                                                    <h4 className="font-serif text-[17px] leading-snug text-stone-800">
+                                                        {getServiceName(service, language)}
+                                                    </h4>
+                                                    {service.promo_price ? (
+                                                        <span className="mt-0.5 shrink-0 rounded-full bg-gold-500 px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.2em] text-white">Promo</span>
+                                                    ) : null}
+                                                </span>
+                                                {description && (
+                                                    <span className="mt-1 text-[13px] leading-snug text-stone-500 line-clamp-2">{description}</span>
                                                 )}
                                                 {minutes > 0 && (
-                                                    <p className="text-[11px] text-stone-400 mt-1 uppercase tracking-wider">{formatDurationLabel(minutes)}</p>
+                                                    <span className="mt-1.5 block text-[11px] uppercase tracking-wider text-stone-400">{formatDurationLabel(minutes)}</span>
                                                 )}
-                                            </div>
-                                            <div className="text-right">
+                                            </span>
+                                            <span className="shrink-0 text-right">
                                                 {service.promo_price ? (
                                                     <>
-                                                        <span className="block text-xs text-stone-400 line-through decoration-red-400 decoration-2">€{service.price}</span>
-                                                        <span className="block text-[#C5A02E] font-bold text-lg">€{service.promo_price}</span>
+                                                        <span className="block text-xs text-stone-400 line-through">€{service.price.toLocaleString()}</span>
+                                                        <span className="block font-serif text-xl text-gold-600">€{service.promo_price.toLocaleString()}</span>
                                                     </>
                                                 ) : (
-                                                    <div className="text-[#C5A02E] font-semibold whitespace-nowrap text-lg">
-                                                        €{service.price.toLocaleString()}
-                                                    </div>
+                                                    <span className="block font-serif text-xl text-stone-800">€{service.price.toLocaleString()}</span>
                                                 )}
-                                            </div>
+                                            </span>
                                         </button>
-                                        );
-                                    })}
-                                </div>
+                                    );
+                                })}
                             </div>
-                        )}
-                    </div>
-                ))}
-            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
 
             {/* Resumen de la selección */}
-            <div className="sticky bottom-0 -mx-2 px-2 pt-2 pb-1 bg-white/95 backdrop-blur-sm">
+            <div className="sticky bottom-0 z-10 -mx-6 -mb-6 rounded-b-3xl border-t border-stone-200/80 bg-white/95 px-6 py-4 backdrop-blur-sm md:-mx-8 md:-mb-8 md:px-8">
                 {selectedServices.length > 0 ? (
-                    <div className="rounded-xl border border-[#C5A02E]/30 bg-[#C5A02E]/5 p-4 space-y-3">
-                        <div className="flex items-center justify-between text-sm">
-                            <span className="text-stone-600">
+                    <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-stone-500">
                                 {selectedServices.length} {selectedServices.length === 1 ? t('booking_multi.service_one') : t('booking_multi.service_other')} · {formatDurationLabel(totalDuration)}
-                            </span>
-                            <span className="font-bold text-[#C5A02E]">€{totalPrice.toLocaleString()}</span>
+                            </p>
+                            <p className="font-serif text-2xl text-stone-800">€{totalPrice.toLocaleString()}</p>
                         </div>
-                        <Button fullWidth onClick={() => onContinue(selectedServices)}>
+                        <button type="button" className={`${btnDark} shrink-0`} onClick={() => onContinue(selectedServices)}>
                             {t('booking_multi.continue')}
-                        </Button>
+                        </button>
                     </div>
                 ) : (
-                    <p className="text-center text-xs text-stone-400 py-2">{t('booking_multi.hint')}</p>
+                    <p className="py-2 text-center text-xs text-stone-400">{t('booking_multi.hint')}</p>
                 )}
             </div>
         </div>

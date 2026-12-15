@@ -2,17 +2,23 @@
 
 import React from 'react';
 import { Instagram, MessageCircle } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { useConfig } from '@/context/ConfigContext';
+
+// En estas páginas, en el celular los reemplaza la barra fija de abajo (o la propia página de reserva).
+const MOBILE_BAR_PAGES = ['/', '/reservar'];
 
 export function SocialLinks() {
     const { businessPhone, instagramLink } = useConfig();
+    const pathname = usePathname();
+    const hideOnMobile = MOBILE_BAR_PAGES.includes((pathname || '').replace(/\/$/, '') || '/');
 
     // Clean phone for WhatsApp link
     const cleanPhone = businessPhone.replace(/\D/g, '');
     const whatsappUrl = `https://wa.me/${cleanPhone}`;
 
     return (
-        <div className="fixed bottom-6 right-6 flex flex-col gap-4 z-50">
+        <div className={`fixed bottom-6 right-6 flex-col gap-4 z-50 ${hideOnMobile ? 'hidden md:flex' : 'flex'}`}>
             {/* Instagram */}
             {instagramLink && (
                 <a

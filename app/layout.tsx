@@ -28,7 +28,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="es">
       <body
         className={`${playfair.variable} ${lato.variable} font-sans antialiased text-stone-800 bg-white selection:bg-stone-200 min-h-screen relative overflow-x-hidden`}
       >

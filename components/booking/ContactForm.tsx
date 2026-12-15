@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Button } from '@/components/ui/Button';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { useLanguage } from '@/context/LanguageContext';
+import { btnDark } from '@/components/site/styles';
 
 interface ContactFormProps {
     onSubmit: (name: string, phone: string, paymentMethod: 'cash' | 'card') => void | Promise<void>;
@@ -49,30 +49,34 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
         }
     };
 
+    const field = 'w-full border-0 border-b border-stone-300 bg-transparent px-0 py-3 text-[15px] text-stone-800 placeholder:text-stone-400 transition-colors focus:border-gold-500 focus:outline-none focus:ring-0';
+    const label = 'block text-[10px] font-bold uppercase tracking-[0.25em] text-stone-500';
+
     return (
         <div className="space-y-6">
-            <div className="flex items-center justify-between mb-4">
-                <button onClick={onBack} className="text-sm text-stone-500 hover:text-stone-800 flex items-center gap-1">
-                    ← {t('common.back')}
+            <div className="flex items-center justify-between">
+                <button type="button" onClick={onBack} className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-stone-500 transition-colors hover:text-stone-800">
+                    <span className="text-base leading-none" aria-hidden>←</span> {t('common.back')}
                 </button>
-                <span className="text-sm font-medium text-rose-500">{t('common.step')} 3 {t('common.of')} 3</span>
+                <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-gold-600">{t('common.step')} 3 {t('common.of')} 3</span>
             </div>
 
-            <div className="text-center mb-8">
-                <h2 className="text-2xl font-serif text-stone-800">{t('contact.title')}</h2>
-                <p className="text-stone-400 text-sm mt-1 uppercase tracking-wider">{t('contact.subtitle')}</p>
+            <div>
+                <h2 className="font-serif text-2xl text-stone-800 md:text-3xl">{t('contact.title')}</h2>
+                <p className="mt-1.5 text-sm text-stone-500">{t('contact.subtitle')}</p>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-7">
                 <div>
-                    <label htmlFor="name" className="block text-sm font-medium text-stone-700 mb-1">
+                    <label htmlFor="name" className={label}>
                         {t('contact.name_label')}
                     </label>
                     <input
                         type="text"
                         id="name"
                         required
-                        className="w-full px-4 py-3 rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition-all"
+                        autoComplete="name"
+                        className={field}
                         placeholder={t('contact.name_placeholder')}
                         value={name}
                         onChange={(e) => {
@@ -83,14 +87,15 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
                 </div>
 
                 <div>
-                    <label htmlFor="phone" className="block text-sm font-medium text-stone-700 mb-1">
+                    <label htmlFor="phone" className={label}>
                         {t('contact.phone_label')}
                     </label>
-                    <div className="flex gap-2">
+                    <div className="flex gap-4">
                         <select
                             value={countryCode}
                             onChange={(e) => setCountryCode(e.target.value)}
-                            className="px-3 py-3 rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 bg-stone-50 text-sm font-medium w-[110px]"
+                            aria-label={t('contact.phone_label')}
+                            className={`${field} w-[104px] shrink-0 cursor-pointer text-sm font-medium`}
                         >
                             <option value="+34">ES +34</option>
                             <option value="">OTRO</option>
@@ -105,7 +110,8 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
                             type="tel"
                             id="phone"
                             required
-                            className="flex-1 px-4 py-3 rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition-all"
+                            autoComplete="tel-national"
+                            className={`${field} min-w-0 flex-1`}
                             placeholder={t('contact.phone_placeholder')}
                             value={phone}
                             onChange={(e) => {
@@ -117,12 +123,12 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
                 </div>
 
                 <div>
-                    <label htmlFor="paymentMethod" className="block text-sm font-medium text-stone-700 mb-1">
+                    <label htmlFor="paymentMethod" className={label}>
                         {t('contact.payment_label')}
                     </label>
                     <select
                         id="paymentMethod"
-                        className="w-full px-4 py-3 rounded-xl border border-stone-200 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition-all bg-white"
+                        className={`${field} cursor-pointer`}
                         value={paymentMethod}
                         onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'card')}
                     >
@@ -132,28 +138,25 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
                 </div>
 
                 {error && (
-                    <p className="text-sm text-red-500 font-medium animate-in slide-in-from-top-1">
+                    <p className="text-sm font-medium text-red-500 animate-in slide-in-from-top-1">
                         {error}
                     </p>
                 )}
 
-                <div className="pt-4">
-                    <Button
-                        type="submit"
-                        fullWidth
-                        disabled={isSubmitting || !name || !phone}
-                        className="flex items-center justify-center gap-2 mt-4"
-                    >
-                        {isSubmitting ? (
-                            <>
-                                <LoadingSpinner />
-                                {t('common.processing')}
-                            </>
-                        ) : (
-                            t('contact.submit')
-                        )}
-                    </Button>
-                </div>
+                <button
+                    type="submit"
+                    disabled={isSubmitting || !name || !phone}
+                    className={`${btnDark} w-full`}
+                >
+                    {isSubmitting ? (
+                        <>
+                            <LoadingSpinner />
+                            {t('common.processing')}
+                        </>
+                    ) : (
+                        t('contact.submit')
+                    )}
+                </button>
             </form>
         </div>
     );
