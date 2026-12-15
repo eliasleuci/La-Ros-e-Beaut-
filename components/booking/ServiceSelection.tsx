@@ -48,7 +48,7 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
     const [query, setQuery] = useState('');
     const [active, setActive] = useState<string>('all');
     const [selectedIds, setSelectedIds] = useState<string[]>(() => initialSelected.map(s => s.id));
-    // En tablet/computadora la lista tiene su propio scroll: al filtrar, volver arriba.
+    // La lista tiene su propio scroll: al filtrar, volver arriba.
     const listRef = useRef<HTMLDivElement>(null);
     const listToTop = () => listRef.current?.scrollTo({ top: 0 });
 
@@ -124,11 +124,11 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
                 )}
             </div>
 
-            {/* Servicios agrupados por categoría (desde tablet, con scroll propio) */}
+            {/* Servicios agrupados por categoría, con scroll propio */}
             <div
                 ref={listRef}
                 data-service-list
-                className="md:-mr-4 md:max-h-[max(16rem,calc(100svh_-_32rem))] md:overflow-y-auto md:pr-4 [scrollbar-color:#D4B65B_transparent] [scrollbar-width:thin]"
+                className="-mr-3 max-h-[max(16rem,calc(100svh_-_30rem))] overflow-y-auto pr-3 md:-mr-4 md:max-h-[max(16rem,calc(100svh_-_32rem))] md:pr-4 [scrollbar-color:#D4B65B_transparent] [scrollbar-width:thin]"
             >
             {visible.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-stone-300 p-8 text-center">
@@ -145,7 +145,7 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
                 <div className="space-y-8">
                     {visible.map(group => (
                         <div key={group.key}>
-                            <p className="mb-1 py-2 text-[10px] font-bold uppercase tracking-[0.28em] text-gold-600 md:sticky md:top-0 md:z-[1] md:bg-white">
+                            <p className="mb-1 py-2 text-[10px] font-bold uppercase tracking-[0.28em] text-gold-600 sticky top-0 z-[1] bg-white">
                                 {group.key === PROMO_CATEGORY && <span aria-hidden>✦ </span>}
                                 {getCategoryLabel(group.key, group.services, language, t)}
                             </p>
