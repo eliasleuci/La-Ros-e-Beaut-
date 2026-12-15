@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { useConfig } from '@/context/ConfigContext';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
+import { Button } from '@/components/ui/Button';
+import { parseDuration } from '@/utils/date-helpers';
+import { formatDurationLabel, getServicePrice, getTotalDuration } from '@/utils/booking-helpers';
 
 export interface Service {
     id: string;
@@ -17,10 +20,27 @@ export interface Service {
     sort_order?: number;
 }
 
-export function ServiceSelection({ onSelect }: { onSelect: (service: Service) => void }) {
-    const { services, categoryOrder, updateCategoryOrder } = useConfig();
+interface ServiceSelectionProps {
+    /** Se llama con los servicios elegidos, en el orden en que la clienta los marcó. */
+    onContinue: (services: Service[]) => void;
+    initialSelected?: Service[];
+}
+
+export function ServiceSelection({ onContinue, initialSelected = [] }: ServiceSelectionProps) {
+    const { services, categoryOrder } = useConfig();
     const { t, language } = useLanguage();
     const [openCategory, setOpenCategory] = useState<string | null>(null);
+    const [selectedIds, setSelectedIds] = useState<string[]>(() => initialSelected.map(s => s.id));
+
+    const selectedServices = selectedIds
+        .map(id => services.find(s => s.id === id))
+        .filter((s): s is Service => !!s);
+    const totalDuration = getTotalDuration(selectedServices);
+    const totalPrice = selectedServices.reduce((sum, s) => sum + getServicePrice(s), 0);
+
+    const toggleService = (id: string) => {
+        setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+    };
 
     // Group services by category
     const groupedServices = services.reduce((acc, service) => {
@@ -111,13 +131,19 @@ export function ServiceSelection({ onSelect }: { onSelect: (service: Service) =>
                         {openCategory === category && (
                             <div className="p-4 pt-0 border-t border-stone-100 bg-stone-50/50">
                                 <div className="grid gap-3 pt-4">
-                                    {groupedServices[category].map((service) => (
+                                    {groupedServices[category].map((service) => {
+                                        const isSelected = selectedIds.includes(service.id);
+                                        const minutes = parseDuration(service.duration);
+                                        return (
                                         <button
                                             key={service.id}
-                                            onClick={() => onSelect(service)}
-                                            className={`group relative flex items-center justify-between p-4 rounded-lg transition-all text-left ${service.promo_price
-                                                ? 'bg-amber-50/50 shadow-sm hover:shadow-md hover:bg-amber-50 border-amber-100/50 border'
-                                                : 'border border-stone-200 bg-white hover:border-[#C5A02E]/30 hover:shadow-md'
+                                            onClick={() => toggleService(service.id)}
+                                            aria-pressed={isSelected}
+                                            className={`group relative flex items-center justify-between p-4 rounded-lg transition-all text-left ${isSelected
+                                                ? 'border-2 border-[#C5A02E] bg-[#C5A02E]/5 shadow-md'
+                                                : service.promo_price
+                                                    ? 'bg-amber-50/50 shadow-sm hover:shadow-md hover:bg-amber-50 border-amber-100/50 border'
+                                                    : 'border border-stone-200 bg-white hover:border-[#C5A02E]/30 hover:shadow-md'
                                                 } hover:-translate-y-0.5`}
                                         >
                                             {service.promo_price && (
@@ -125,6 +151,9 @@ export function ServiceSelection({ onSelect }: { onSelect: (service: Service) =>
                                                     PROMO
                                                 </div>
                                             )}
+                                            <span className={`mr-3 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${isSelected ? 'bg-[#C5A02E] border-[#C5A02E] text-white' : 'border-stone-300 text-transparent'}`}>
+                                                <Check className="w-3 h-3" strokeWidth={3} />
+                                            </span>
                                             <div className="flex-1 pr-4">
                                                 <h4 className="font-medium text-stone-800 group-hover:text-stone-900 transition-colors">
                                                     {language === 'en' && service.name_en ? service.name_en : service.name}
@@ -134,7 +163,9 @@ export function ServiceSelection({ onSelect }: { onSelect: (service: Service) =>
                                                         {language === 'en' && service.description_en ? service.description_en : service.description}
                                                     </p>
                                                 )}
-
+                                                {minutes > 0 && (
+                                                    <p className="text-[11px] text-stone-400 mt-1 uppercase tracking-wider">{formatDurationLabel(minutes)}</p>
+                                                )}
                                             </div>
                                             <div className="text-right">
                                                 {service.promo_price ? (
@@ -149,12 +180,32 @@ export function ServiceSelection({ onSelect }: { onSelect: (service: Service) =>
                                                 )}
                                             </div>
                                         </button>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             </div>
                         )}
                     </div>
                 ))}
+            </div>
+
+            {/* Resumen de la selección */}
+            <div className="sticky bottom-0 -mx-2 px-2 pt-2 pb-1 bg-white/95 backdrop-blur-sm">
+                {selectedServices.length > 0 ? (
+                    <div className="rounded-xl border border-[#C5A02E]/30 bg-[#C5A02E]/5 p-4 space-y-3">
+                        <div className="flex items-center justify-between text-sm">
+                            <span className="text-stone-600">
+                                {selectedServices.length} {selectedServices.length === 1 ? t('booking_multi.service_one') : t('booking_multi.service_other')} · {formatDurationLabel(totalDuration)}
+                            </span>
+                            <span className="font-bold text-[#C5A02E]">€{totalPrice.toLocaleString()}</span>
+                        </div>
+                        <Button fullWidth onClick={() => onContinue(selectedServices)}>
+                            {t('booking_multi.continue')}
+                        </Button>
+                    </div>
+                ) : (
+                    <p className="text-center text-xs text-stone-400 py-2">{t('booking_multi.hint')}</p>
+                )}
             </div>
         </div>
     );

@@ -121,6 +121,8 @@ interface ConfigContextType {
     updateGallery: (images: string[]) => void;
     updateTeam: (team: TeamMember[]) => void;
     addBooking: (booking: Booking) => Promise<boolean>;
+    addBookings: (bookings: Booking[]) => Promise<boolean>;
+    fetchBookingsForDate: (dateStr: string) => Promise<Booking[] | null>;
     updateBooking: (booking: Booking) => Promise<boolean>;
     updateBookingStatus: (id: string, status: Booking['status']) => void;
     deleteBooking: (id: string) => void;
@@ -210,7 +212,70 @@ const MARBELLA_HOLIDAYS_2026 = [
 
 const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
 
+// Conversión entre filas de la tabla `bookings` y el tipo Booking de la app.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapBookingRow(b: any): Booking {
+    return {
+        ...b,
+        clientName: b.client_name,
+        clientPhone: b.client_phone,
+        serviceId: b.service_id,
+        serviceName: b.service_name,
+        paymentMethod: b.payment_method,
+        cashAmount: b.cash_amount,
+        cardAmount: b.card_amount,
+        professionalId: b.professional_id,
+        createdAt: b.created_at
+    };
+}
 
+function toBookingRow(booking: Booking) {
+    return {
+        id: booking.id,
+        client_name: booking.clientName,
+        client_phone: booking.clientPhone,
+        service_id: booking.serviceId,
+        service_name: booking.serviceName,
+        price: booking.price,
+        payment_method: booking.paymentMethod,
+        cash_amount: booking.cashAmount || (booking.paymentMethod === 'cash' ? booking.price : 0),
+        card_amount: booking.cardAmount || (booking.paymentMethod === 'card' ? booking.price : 0),
+        date: booking.date,
+        time: booking.time,
+        status: booking.status,
+        professional_id: booking.professionalId || null
+    };
+}
+
+// Supabase devuelve como máximo 1000 filas por consulta: traemos la tabla
+// completa en tandas, ordenando también por id para que ninguna fila se
+// repita ni se saltee entre una tanda y la siguiente.
+const PAGE_SIZE = 1000;
+
+async function fetchAllRows(table: string, orderBy: string): Promise<{ data: unknown[] | null; error: unknown }> {
+    let rows: unknown[] = [];
+    try {
+        for (let from = 0; ; from += PAGE_SIZE) {
+            const { data, error } = await supabase
+                .from(table)
+                .select('*')
+                .order(orderBy, { ascending: false })
+                .order('id', { ascending: true })
+                .range(from, from + PAGE_SIZE - 1);
+
+            if (error) {
+                console.error(`Error al cargar '${table}' (desde la fila ${from}):`, error);
+                return { data: rows.length > 0 ? rows : null, error };
+            }
+            rows = rows.concat(data ?? []);
+            if (!data || data.length < PAGE_SIZE) break;
+        }
+        return { data: rows, error: null };
+    } catch (error) {
+        console.error(`Error inesperado al cargar '${table}':`, error);
+        return { data: rows.length > 0 ? rows : null, error };
+    }
+}
 
 export function ConfigProvider({ children }: { children: React.ReactNode }) {
     const [services, setServices] = useState<Service[]>(() => {
@@ -364,19 +429,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                     if (teamData) setTeam(teamData);
 
                     if (bookingsData) {
-                        const mappedBookings = bookingsData.map((b: any) => ({
-                            ...b,
-                            clientName: b.client_name,
-                            clientPhone: b.client_phone,
-                            serviceId: b.service_id,
-                            serviceName: b.service_name,
-                            paymentMethod: b.payment_method,
-                            cashAmount: b.cash_amount, // New mapped field
-                            cardAmount: b.card_amount, // New mapped field
-                            professionalId: b.professional_id,
-                            createdAt: b.created_at
-                        }));
-                        setBookings(mappedBookings);
+                        setBookings(bookingsData.map(mapBookingRow));
                     }
                     if (reviewsData) setReviews(reviewsData.map((r: any) => ({ ...r, clientName: r.client_name })));
                     if (clinicalData) {
@@ -577,21 +630,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
 
     const addBooking = async (booking: Booking): Promise<boolean> => {
         try {
-            const { error } = await supabase.from('bookings').insert({
-                id: booking.id,
-                client_name: booking.clientName,
-                client_phone: booking.clientPhone,
-                service_id: booking.serviceId,
-                service_name: booking.serviceName,
-                price: booking.price,
-                payment_method: booking.paymentMethod,
-                cash_amount: booking.cashAmount || (booking.paymentMethod === 'cash' ? booking.price : 0),
-                card_amount: booking.cardAmount || (booking.paymentMethod === 'card' ? booking.price : 0),
-                date: booking.date,
-                time: booking.time,
-                status: booking.status,
-                professional_id: booking.professionalId || null
-            });
+            const { error } = await supabase.from('bookings').insert(toBookingRow(booking));
 
             if (error) {
                 console.error('❌ Error al guardar reserva en Supabase:', error);
@@ -606,6 +645,56 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             console.error('❌ Error fatal al guardar:', err);
             showNotification('Error inesperado al guardar el turno.', 'error');
             return false;
+        }
+    };
+
+    /**
+     * Guarda varios turnos (una cita de varios servicios) en UNA sola inserción:
+     * si falla cualquiera, no se guarda ninguno.
+     */
+    const addBookings = async (newBookings: Booking[]): Promise<boolean> => {
+        if (newBookings.length === 0) return false;
+        try {
+            const { error } = await supabase.from('bookings').insert(newBookings.map(toBookingRow));
+            if (error) {
+                console.error('❌ Error al guardar la cita en Supabase:', error);
+                showNotification('Error al conectar con la base de datos: ' + error.message, 'error');
+                return false;
+            }
+            setBookings(prev => [...newBookings, ...prev]);
+            showNotification('¡Turno guardado con éxito!', 'success');
+            return true;
+        } catch (err) {
+            console.error('❌ Error fatal al guardar la cita:', err);
+            showNotification('Error inesperado al guardar el turno.', 'error');
+            return false;
+        }
+    };
+
+    /**
+     * Relee de la base los turnos de un día (YYYY-MM-DD) y actualiza la lista local de ese día.
+     * Se usa justo antes de guardar para detectar turnos que otra clienta tomó mientras tanto.
+     * Devuelve null si no se pudo leer: en ese caso no se debe guardar.
+     */
+    const fetchBookingsForDate = async (dateStr: string): Promise<Booking[] | null> => {
+        try {
+            const { data, error } = await supabase.from('bookings').select('*').eq('date', dateStr);
+            if (error || !data) {
+                console.error('❌ Error al verificar disponibilidad:', error);
+                return null;
+            }
+            const fresh: Booking[] = data.map(mapBookingRow);
+            const freshIds = new Set(fresh.map(b => b.id));
+            setBookings(prev => [
+                ...fresh.filter(b => !prev.some(p => p.id === b.id)),
+                ...prev
+                    .filter(b => !b.date.startsWith(dateStr) || freshIds.has(b.id))
+                    .map(b => fresh.find(f => f.id === b.id) || b),
+            ]);
+            return fresh;
+        } catch (err) {
+            console.error('❌ Error inesperado al verificar disponibilidad:', err);
+            return null;
         }
     };
 
@@ -812,6 +901,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             updateGallery,
             updateTeam,
             addBooking,
+            addBookings,
+            fetchBookingsForDate,
             updateBooking,
             updateBookingStatus,
             deleteBooking,

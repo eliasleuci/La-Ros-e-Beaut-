@@ -7,17 +7,20 @@ export function createWhatsAppLink(
         date: Date;
         time: string;
         clientName: string;
+        /** Hora de fin; si se indica, la hora se muestra como "10:00 – 13:00". */
+        endTime?: string;
     },
     lang: 'es' | 'en' = 'es'
 ): string {
     const formattedDate = formatDate(data.date);
+    const timeLabel = data.endTime ? `${data.time} – ${data.endTime}` : data.time;
 
     const messages = {
         es: `Hola! Me gustaría confirmar un turno:
         
 🗓 *Servicio:* ${data.service}
 📅 *Fecha:* ${formattedDate}
-⏰ *Hora:* ${data.time}
+⏰ *Hora:* ${timeLabel}
 👤 *Nombre:* ${data.clientName}
 
 Espero confirmación. Gracias!`,
@@ -25,7 +28,7 @@ Espero confirmación. Gracias!`,
         
 🗓 *Service:* ${data.service}
 📅 *Date:* ${formattedDate}
-⏰ *Time:* ${data.time}
+⏰ *Time:* ${timeLabel}
 👤 *Name:* ${data.clientName}
 
 I look forward to your confirmation. Thanks!`

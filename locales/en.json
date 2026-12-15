@@ -92,5 +92,18 @@
         "comment_placeholder": "What service did you get? How did you feel?",
         "cancel": "Cancel",
         "publish": "Publish"
+    },
+    "booking_multi": {
+        "service_one": "service",
+        "service_other": "services",
+        "continue": "Continue",
+        "hint": "You can choose one or more services",
+        "total_duration": "Total duration",
+        "day_full": "No free slots for this duration",
+        "verify_error": "We could not check availability. Please check your connection and try again.",
+        "slot_taken": "That time was just taken. Please choose another one.",
+        "done_title": "Booking sent!",
+        "done_text": "We opened WhatsApp so you can send the confirmation to the salon.",
+        "new_booking": "Make another booking"
     }
 }

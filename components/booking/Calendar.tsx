@@ -1,11 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import {
-    DAYS,
-    MONTHS,
     getDaysInMonth,
     getFirstDayOfMonth,
-    generateTimeSlots,
     isSameDay,
     isPastDate,
     isWeekend,
@@ -13,18 +10,24 @@ import {
     toSpainDateString,
     getSpainNow,
     getSlotsForDate,
-    checkAvailability
+    minutesFromMidnight
 } from '@/utils/date-helpers';
+import { formatDurationLabel, getSpainNowParts, groupBookingsByDate, isSlotFree } from '@/utils/booking-helpers';
 import { useConfig } from '@/context/ConfigContext';
 import { useLanguage } from '@/context/LanguageContext';
 
 interface CalendarProps {
     onSelect: (date: Date, time: string) => void;
     onBack: () => void;
-    currentServiceDuration?: number; // Optional content
+    /** Duración total en minutos de lo que se quiere reservar. */
+    currentServiceDuration?: number;
+    /** Turnos que no cuentan como ocupados (los de la propia cita, al modificarla). */
+    excludeBookingIds?: string[];
+    /** Texto del paso ("Paso 2 de 3"); si no se pasa, no se muestra. */
+    stepLabel?: string;
 }
 
-export function Calendar({ onSelect, onBack, currentServiceDuration = 30 }: CalendarProps) {
+export function Calendar({ onSelect, onBack, currentServiceDuration = 30, excludeBookingIds = [], stepLabel }: CalendarProps) {
     const { t } = useLanguage();
     const { blockedDates, timeBlocks, bookings, services, team, professionalBlocks } = useConfig();
     const [currentDate, setCurrentDate] = useState(new Date());
@@ -35,6 +38,36 @@ export function Calendar({ onSelect, onBack, currentServiceDuration = 30 }: Cale
     const month = currentDate.getMonth();
     const daysInMonth = getDaysInMonth(year, month);
     const firstDay = getFirstDayOfMonth(year, month);
+
+    const bookingsByDate = useMemo(() => groupBookingsByDate(bookings), [bookings]);
+    const excludeKey = excludeBookingIds.join(',');
+    const exclude = useMemo(() => (excludeKey ? excludeKey.split(',') : []), [excludeKey]);
+
+    /** Horarios libres de un día para la duración pedida (vacío si el día está cerrado o completo). */
+    const getFreeSlots = useCallback((date: Date): string[] => {
+        const dateStr = toSpainDateString(date);
+        if (isPastDate(date) || isWeekend(date) || isSpanishHoliday(date) || blockedDates.includes(dateStr)) return [];
+        const now = getSpainNowParts();
+        const ctx = {
+            bookings: bookingsByDate.get(dateStr) || [],
+            services, team, professionalBlocks, timeBlocks
+        };
+        return getSlotsForDate(date).filter(time => {
+            if (dateStr === now.dateStr && minutesFromMidnight(time) <= now.minutes) return false;
+            return isSlotFree(dateStr, time, currentServiceDuration, ctx, exclude);
+        });
+    }, [bookingsByDate, services, team, professionalBlocks, timeBlocks, blockedDates, currentServiceDuration, exclude]);
+
+    /** Días del mes visible sin ningún horario libre para la duración pedida. */
+    const fullDays = useMemo(() => {
+        const y = currentDate.getFullYear();
+        const m = currentDate.getMonth();
+        const set = new Set<number>();
+        for (let day = 1; day <= getDaysInMonth(y, m); day++) {
+            if (getFreeSlots(new Date(y, m, day)).length === 0) set.add(day);
+        }
+        return set;
+    }, [getFreeSlots, currentDate]);
 
     const handlePrevMonth = () => {
         setCurrentDate(new Date(year, month - 1, 1));
@@ -53,13 +86,18 @@ export function Calendar({ onSelect, onBack, currentServiceDuration = 30 }: Cale
         const dateStr = toSpainDateString(date);
 
         if (isPastDate(date) || isWeekend(date) || isSpanishHoliday(date) || blockedDates.includes(dateStr)) return;
+        if (fullDays.has(day)) return;
 
         setSelectedDate(date);
         setSelectedTime(null);
     };
 
+    const freeSlotsForSelected = selectedDate ? getFreeSlots(selectedDate) : [];
+    // Si los turnos se actualizaron y el horario elegido ya no está libre, no se puede confirmar.
+    const selectedTimeStillFree = !!selectedTime && freeSlotsForSelected.includes(selectedTime);
+
     const handleConfirm = () => {
-        if (selectedDate && selectedTime) {
+        if (selectedDate && selectedTime && selectedTimeStillFree) {
             onSelect(selectedDate, selectedTime);
         }
     };
@@ -70,12 +108,16 @@ export function Calendar({ onSelect, onBack, currentServiceDuration = 30 }: Cale
                 <button onClick={onBack} className="text-sm text-stone-500 hover:text-stone-800 flex items-center gap-2 transition-colors">
                     <span className="text-xl">←</span> {t('common.back')}
                 </button>
-                <span className="text-xs font-bold tracking-widest text-[#C5A02E] uppercase">{t('common.step')} 2 {t('common.of')} 3</span>
+                {stepLabel && (
+                    <span className="text-xs font-bold tracking-widest text-[#C5A02E] uppercase">{stepLabel}</span>
+                )}
             </div>
 
             <div className="text-center mb-8">
                 <h2 className="text-3xl font-bold text-stone-800 font-serif">{t('calendar.title')}</h2>
-                <p className="text-stone-500 mt-2 font-light">{t('common.select_category')}</p>
+                <p className="text-stone-500 mt-2 font-light">
+                    {t('booking_multi.total_duration')}: <span className="font-semibold text-stone-700">{formatDurationLabel(currentServiceDuration)}</span>
+                </p>
             </div>
 
             {/* Calendar Navigation */}
@@ -107,13 +149,15 @@ export function Calendar({ onSelect, onBack, currentServiceDuration = 30 }: Cale
                     const isHoliday = isSpanishHoliday(date);
                     const isBlocked = blockedDates.includes(dateStr);
                     const isToday = isSameDay(date, getSpainNow());
-                    const isDisabled = isPast || isWknd || isHoliday || isBlocked;
+                    const isFull = !isPast && !isWknd && !isHoliday && !isBlocked && fullDays.has(day);
+                    const isDisabled = isPast || isWknd || isHoliday || isBlocked || isFull;
 
                     return (
                         <button
                             key={day}
                             onClick={() => handleDateClick(day)}
                             disabled={isDisabled}
+                            title={isFull ? t('booking_multi.day_full') : undefined}
                             className={`
                             h-10 w-10 mx-auto flex items-center justify-center text-sm font-medium rounded-full transition-all duration-300 relative
                             ${isSelected ? 'bg-[#C5A02E] text-white shadow-md scale-105' : ''}
@@ -142,25 +186,11 @@ export function Calendar({ onSelect, onBack, currentServiceDuration = 30 }: Cale
                             .replace('{day}', selectedDate.getDate().toString())
                             .replace('{month}', t(`months.${selectedDate.getMonth()}`))}
                     </h4>
+                    {freeSlotsForSelected.length === 0 && (
+                        <p className="text-center text-sm text-stone-400">{t('booking_multi.day_full')}</p>
+                    )}
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
-                        {getSlotsForDate(selectedDate).filter(time => {
-                            const dateStr = toSpainDateString(selectedDate);
-                            // 1. Basic Block: Specific manual time block
-                            const isManuallyBlocked = timeBlocks.some(block => block.date === dateStr && block.time === time);
-                            if (isManuallyBlocked) return false;
-
-                            // 2. Smart Capacity Check (Multi-staff & Duration)
-                            const isAvailable = checkAvailability(
-                                selectedDate,
-                                time,
-                                currentServiceDuration,
-                                bookings,
-                                services,
-                                team,
-                                professionalBlocks
-                            );
-                            return isAvailable;
-                        }).map(time => (
+                        {freeSlotsForSelected.map(time => (
                             <button
                                 key={time}
                                 onClick={() => setSelectedTime(time)}
@@ -181,7 +211,7 @@ export function Calendar({ onSelect, onBack, currentServiceDuration = 30 }: Cale
             <div className="pt-4">
                 <Button
                     fullWidth
-                    disabled={!selectedDate || !selectedTime}
+                    disabled={!selectedDate || !selectedTimeStillFree}
                     onClick={handleConfirm}
                 >
                     {t('common.confirm')}

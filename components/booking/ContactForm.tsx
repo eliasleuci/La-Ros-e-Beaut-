@@ -4,7 +4,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { useLanguage } from '@/context/LanguageContext';
 
 interface ContactFormProps {
-    onSubmit: (name: string, phone: string, paymentMethod: 'cash' | 'card') => void;
+    onSubmit: (name: string, phone: string, paymentMethod: 'cash' | 'card') => void | Promise<void>;
     onBack: () => void;
 }
 
@@ -42,8 +42,11 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
         // Simulate a small delay for better UX
         await new Promise(resolve => setTimeout(resolve, 800));
 
-        onSubmit(name, `${countryCode} ${phone}`, paymentMethod);
-        setIsSubmitting(false);
+        try {
+            await onSubmit(name, `${countryCode} ${phone}`, paymentMethod);
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return (

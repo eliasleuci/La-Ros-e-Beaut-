@@ -92,5 +92,18 @@
         "comment_placeholder": "¿Qué servicio te realizaste? ¿Cómo te sentiste?",
         "cancel": "Cancelar",
         "publish": "Publicar"
+    },
+    "booking_multi": {
+        "service_one": "servicio",
+        "service_other": "servicios",
+        "continue": "Continuar",
+        "hint": "Puedes elegir uno o varios servicios",
+        "total_duration": "Duración total",
+        "day_full": "No hay horarios libres para esta duración",
+        "verify_error": "No pudimos verificar la disponibilidad. Revisa tu conexión e inténtalo de nuevo.",
+        "slot_taken": "Ese horario se acaba de ocupar. Por favor elige otro.",
+        "done_title": "¡Reserva enviada!",
+        "done_text": "Te abrimos WhatsApp para enviar la confirmación al centro.",
+        "new_booking": "Hacer otra reserva"
     }
 }
