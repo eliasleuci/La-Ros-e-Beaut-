@@ -76,6 +76,7 @@ export default function StaffPage() {
         confirmed: 'bg-green-100 text-green-700',
         attended: 'bg-blue-100 text-blue-700',
         absent: 'bg-red-100 text-red-700',
+        cancelled: 'bg-stone-100 text-stone-500 line-through',
     };
 
     const statusLabels = {
@@ -83,6 +84,7 @@ export default function StaffPage() {
         confirmed: 'Confirmado',
         attended: 'Atendido',
         absent: 'Ausente',
+        cancelled: 'Cancelado',
     };
 
     if (!isAuthenticated) {

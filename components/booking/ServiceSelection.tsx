@@ -24,10 +24,16 @@ interface ServiceSelectionProps {
     /** Se llama con los servicios elegidos, en el orden en que la clienta los marcó. */
     onContinue: (services: Service[]) => void;
     initialSelected?: Service[];
+    /** Servicios que no se muestran (los que la cita ya tiene, al añadir servicios). */
+    hiddenIds?: string[];
+    /** Títulos alternativos (si no se pasan, los de la reserva normal). */
+    title?: string;
+    subtitle?: string;
 }
 
-export function ServiceSelection({ onContinue, initialSelected = [] }: ServiceSelectionProps) {
-    const { services, categoryOrder } = useConfig();
+export function ServiceSelection({ onContinue, initialSelected = [], hiddenIds = [], title, subtitle }: ServiceSelectionProps) {
+    const { services: allServices, categoryOrder } = useConfig();
+    const services = hiddenIds.length > 0 ? allServices.filter(s => !hiddenIds.includes(s.id)) : allServices;
     const { t, language } = useLanguage();
     const [openCategory, setOpenCategory] = useState<string | null>(null);
     const [selectedIds, setSelectedIds] = useState<string[]>(() => initialSelected.map(s => s.id));
@@ -106,8 +112,8 @@ export function ServiceSelection({ onContinue, initialSelected = [] }: ServiceSe
     return (
         <div className="space-y-6">
             <div className="text-center">
-                <h2 className="text-2xl font-bold text-stone-800">{t('common.choose_treatment')}</h2>
-                <p className="text-stone-500 mt-2">{t('common.select_category')}</p>
+                <h2 className="text-2xl font-bold text-stone-800">{title || t('common.choose_treatment')}</h2>
+                <p className="text-stone-500 mt-2">{subtitle || t('common.select_category')}</p>
             </div>
 
             <div className="space-y-4">

@@ -7,24 +7,20 @@ import { ServiceSelection, Service } from './ServiceSelection';
 import { Calendar } from './Calendar';
 import { ContactForm } from './ContactForm';
 import { createWhatsAppLink } from '@/utils/whatsapp';
-import { useConfig, Booking } from '@/context/ConfigContext';
+import { useConfig } from '@/context/ConfigContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { minutesFromMidnight, toSpainDateString, isWeekend } from '@/utils/date-helpers';
-import {
-    chainServices,
-    getServicePrice,
-    getTotalDuration,
-    isSlotFree,
-    minutesToTime,
-    pickProfessional
-} from '@/utils/booking-helpers';
+import { getTotalDuration, minutesToTime } from '@/utils/booking-helpers';
+import { createAppointment } from '@/lib/appointments';
+import { supabase } from '@/lib/supabase';
 
 type Step = 'service' | 'date' | 'contact' | 'done';
 
 export function BookingWizard() {
     const { t, language } = useLanguage();
     const {
-        businessPhone, addBookings, fetchBookingsForDate, team, professionalBlocks, timeBlocks, isLoaded, services
+        businessPhone, team, professionalBlocks, timeBlocks, isLoaded, services,
+        bookingCaps, mergeBookings, replaceDayBookings, showNotification
     } = useConfig();
 
     const [mounted, setMounted] = React.useState(false);
@@ -64,46 +60,32 @@ export function BookingWizard() {
         const dateStr = toSpainDateString(data.date);
         const startTime = data.time;
 
-        // 1. Releer de la base los turnos de ese día: otra clienta pudo reservar mientras tanto.
-        const freshDayBookings = await fetchBookingsForDate(dateStr);
-        if (!freshDayBookings) {
-            alert(t('booking_multi.verify_error'));
+        // Releer los turnos del día, verificar de nuevo el horario completo, elegir profesional libre
+        // y guardar todos los turnos de la cita en una sola operación (ver lib/appointments.ts).
+        const result = await createAppointment(
+            supabase,
+            bookingCaps,
+            { services, team, professionalBlocks, timeBlocks },
+            { services: data.services, dateStr, startTime, clientName: name, clientPhone: phone, paymentMethod }
+        );
+
+        if (!result.ok) {
+            if (result.freshDay) replaceDayBookings(dateStr, result.freshDay);
+            if (result.reason === 'slot_taken') {
+                alert(t('booking_multi.slot_taken'));
+                setData(prev => ({ ...prev, time: null }));
+                setStep('date');
+            } else if (result.reason === 'verify_error') {
+                alert(t('booking_multi.verify_error'));
+            } else {
+                console.error('❌ Error al guardar la reserva:', result.message);
+                showNotification('Error al conectar con la base de datos' + (result.message ? ': ' + result.message : ''), 'error');
+            }
             return;
         }
 
-        // 2. Verificar de nuevo que TODO el rango siga libre y elegir un profesional libre.
-        //    Si no hay lugar, no se guarda nada.
-        const ctx = { bookings: freshDayBookings, services, team, professionalBlocks, timeBlocks };
-        const professional = isSlotFree(dateStr, startTime, totalDuration, ctx)
-            ? pickProfessional(dateStr, startTime, totalDuration, ctx)
-            : null;
-
-        if (!professional) {
-            alert(t('booking_multi.slot_taken'));
-            setData(prev => ({ ...prev, time: null }));
-            setStep('date');
-            return;
-        }
-
-        // 3. Un turno por servicio, encadenados y con el mismo profesional; se guardan todos juntos.
-        const createdAt = new Date().toISOString();
-        const newBookings: Booking[] = chainServices(data.services, startTime).map(({ service, time }) => ({
-            id: crypto.randomUUID(),
-            clientName: name,
-            clientPhone: phone,
-            serviceId: service.id,
-            serviceName: service.name,
-            date: `${dateStr}T${time}:00+01:00`,
-            time,
-            createdAt,
-            status: 'pending',
-            professionalId: professional.id,
-            price: getServicePrice(service),
-            paymentMethod
-        }));
-
-        const saved = await addBookings(newBookings);
-        if (!saved) return;
+        mergeBookings(result.bookings);
+        showNotification('¡Turno guardado con éxito!', 'success');
 
         // 4. WhatsApp al negocio
         const link = createWhatsAppLink(businessPhone, {
@@ -114,6 +96,9 @@ export function BookingWizard() {
                 ? minutesToTime(minutesFromMidnight(startTime) + totalDuration)
                 : undefined,
             clientName: name,
+            manageUrl: bookingCaps.extended
+                ? `${window.location.origin}/mi-turno?id=${result.bookings[0].id}`
+                : undefined,
         }, language);
 
         setStep('done');

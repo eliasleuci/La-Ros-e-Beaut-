@@ -4,12 +4,13 @@ import React, { useState } from 'react';
 import { useConfig, Booking } from '@/context/ConfigContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { formatDate, getSlotsForDate, checkAvailability, parseDuration } from '@/utils/date-helpers';
+import { formatDate, getSlotsForDate, parseDuration } from '@/utils/date-helpers';
+import { describeScheduleConflict, findBookingService, findOverlappingBookings, formatDurationLabel, hasUnknownDuration, isSlotFree } from '@/utils/booking-helpers';
 import { ClinicalHistoryModal } from '../staff/ClinicalHistoryModal';
 import { EditBookingModal } from './EditBookingModal';
 
 export function BookingList() {
-    const { bookings, deleteBooking, updateBookingStatus, team, services, addBooking, updateBooking, professionalBlocks, expenses } = useConfig();
+    const { bookings, deleteBooking, updateBookingStatus, team, services, addBooking, updateBooking, professionalBlocks, expenses, bookingCaps, markChangeSeen } = useConfig();
     const [filterStatus, setFilterStatus] = useState<string>('all');
     const [isSummaryOpen, setIsSummaryOpen] = useState(false);
     const [selectedSummaryDate, setSelectedSummaryDate] = useState(new Date().toISOString().split('T')[0]);
@@ -31,35 +32,32 @@ export function BookingList() {
         professionalId: '',
         date: new Date().toISOString().split('T')[0],
         time: '10:00',
-        paymentMethod: 'cash' as 'cash' | 'card'
+        paymentMethod: 'cash' as 'cash' | 'card',
+        durationMinutes: '' as number | ''
     });
 
     // Overbooking Logic
     const [isOverbooking, setIsOverbooking] = useState(false);
     const [availabilityWarning, setAvailabilityWarning] = useState<string | null>(null);
 
+    /** Duración del turno que se está creando: la escrita, o la del servicio elegido, o 30 min. */
+    const getNewBookingDuration = (): number => {
+        if (bookingCaps.extended && Number(newBooking.durationMinutes) > 0) return Number(newBooking.durationMinutes);
+        const selectedService = findBookingService({ serviceId: newBooking.serviceId, serviceName: newBooking.serviceName }, services);
+        const minutes = selectedService ? parseDuration(selectedService.duration) : 0;
+        return minutes > 0 ? minutes : 30;
+    };
+
     // Check availability and autocomplete client data
     React.useEffect(() => {
         if (isCreating && newBooking.time) {
-            const dateObj = new Date(newBooking.date + 'T12:00:00');
-            
-            // Try to find duration
-            const selectedService = services.find(s => s.id === (newBooking as any).serviceId) || 
-                                   services.find(s => s.name.toLowerCase() === newBooking.serviceName.toLowerCase());
-            const duration = selectedService ? parseDuration(selectedService.duration) : 30;
-
-            const isAvailable = checkAvailability(
-                dateObj,
-                newBooking.time,
-                duration,
-                bookings,
-                services,
-                team,
-                professionalBlocks
-            );
+            const duration = getNewBookingDuration();
+            const ctx = { bookings, services, team, professionalBlocks, timeBlocks: [] };
+            const isAvailable = isSlotFree(newBooking.date, newBooking.time, duration, ctx);
 
             if (!isAvailable) {
-                setAvailabilityWarning('Este horario ya está ocupado. ¿Agendar como sobreturno?');
+                const overlapping = findOverlappingBookings(newBooking.date, newBooking.time, duration, bookings, services);
+                setAvailabilityWarning(describeScheduleConflict(overlapping));
                 setIsOverbooking(true);
             } else {
                 setAvailabilityWarning(null);
@@ -85,7 +83,35 @@ export function BookingList() {
                 }));
             }
         }
-    }, [newBooking.date, newBooking.time, newBooking.professionalId, newBooking.clientPhone, isCreating, bookings]);
+    }, [newBooking.date, newBooking.time, newBooking.professionalId, newBooking.clientPhone, newBooking.serviceId, newBooking.serviceName, newBooking.durationMinutes, isCreating, bookings]);
+
+    /** Validación del campo duración (obligatorio si el servicio no está en la lista). */
+    const validateNewBookingDuration = (): boolean => {
+        if (!bookingCaps.extended) return true;
+        const value = Number(newBooking.durationMinutes);
+        if (!newBooking.serviceId && !(value > 0)) {
+            alert('Indica la duración en minutos: el servicio no está en la lista y la agenda necesita saber cuánto dura.');
+            return false;
+        }
+        if (newBooking.durationMinutes !== '' && !(value > 0 && value <= 720)) {
+            alert('La duración debe estar entre 1 y 720 minutos.');
+            return false;
+        }
+        return true;
+    };
+
+    // Cambios hechos por clientas desde su link que la dueña todavía no vio (agrupados por cita).
+    const pendingClientChanges = React.useMemo(() => {
+        if (!bookingCaps.extended) return [];
+        const groups = new Map<string, Booking[]>();
+        bookings.filter(b => b.modifiedByClient).forEach(b => {
+            const key = b.groupId || b.id;
+            groups.set(key, [...(groups.get(key) || []), b]);
+        });
+        return Array.from(groups.values())
+            .map(list => [...list].sort((a, b) => a.time.localeCompare(b.time)))
+            .sort((a, b) => (a[0].date + a[0].time).localeCompare(b[0].date + b[0].time));
+    }, [bookings, bookingCaps.extended]);
 
     const getProfessionalName = (id?: string) => {
         if (!id) return 'Sin Asignar';
@@ -98,6 +124,7 @@ export function BookingList() {
         confirmed: 'bg-emerald-50 text-emerald-600 border-emerald-100',
         attended: 'bg-blue-50 text-blue-600 border-blue-100',
         absent: 'bg-red-50 text-red-600 border-red-100',
+        cancelled: 'bg-stone-100 text-stone-500 border-stone-200',
     };
 
     const statusLabels = {
@@ -105,6 +132,7 @@ export function BookingList() {
         confirmed: 'CONFIRMADO',
         attended: 'ATENDIDO',
         absent: 'AUSENTE',
+        cancelled: 'CANCELADO',
     };
 
     const filteredBookings = bookings.filter(b => {
@@ -261,7 +289,8 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                             { id: 'pending', label: 'Pendientes' },
                             { id: 'confirmed', label: 'Confirmados' },
                             { id: 'attended', label: 'Atendidos' },
-                            { id: 'absent', label: 'Ausentes' }
+                            { id: 'absent', label: 'Ausentes' },
+                            ...(bookingCaps.extended ? [{ id: 'cancelled', label: 'Cancelados' }] : [])
                         ].map(status => (
                             <button
                                 key={status.id}
@@ -383,15 +412,17 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                             onChange={e => {
                                                 const val = e.target.value;
                                                 if (val === 'custom') {
-                                                    setNewBooking({ ...newBooking, serviceId: '', serviceName: '', price: '' });
+                                                    setNewBooking({ ...newBooking, serviceId: '', serviceName: '', price: '', durationMinutes: '' });
                                                 } else {
                                                     const s = services.find(serv => serv.id === val);
                                                     if (s) {
+                                                        const minutes = parseDuration(s.duration);
                                                         setNewBooking({ 
                                                             ...newBooking, 
                                                             serviceId: s.id, 
                                                             serviceName: s.name, 
-                                                            price: s.promo_price || s.price 
+                                                            price: s.promo_price || s.price,
+                                                            durationMinutes: minutes > 0 ? minutes : ''
                                                         });
                                                     }
                                                 }
@@ -427,6 +458,24 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                             step="0.01"
                                         />
                                     </div>
+                                    {bookingCaps.extended && (
+                                        <div>
+                                            <label className="block text-xs font-bold text-stone-400 mb-2 uppercase">
+                                                Duración (minutos){!newBooking.serviceId && ' *'}
+                                            </label>
+                                            <input
+                                                type="number"
+                                                value={newBooking.durationMinutes}
+                                                onChange={e => setNewBooking({ ...newBooking, durationMinutes: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                                                className="w-full px-4 py-3 rounded-xl border border-stone-200"
+                                                placeholder="Ej: 90"
+                                                min="5"
+                                                max="720"
+                                                step="5"
+                                            />
+                                            <p className="text-xs text-stone-400 mt-1">La web no ofrecerá este rango horario a otras clientas.</p>
+                                        </div>
+                                    )}
                                     <div>
                                         <label className="block text-xs font-bold text-stone-400 mb-2 uppercase">Profesional</label>
                                         <select
@@ -498,6 +547,7 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                     alert('Por favor complete Nombre y Servicio');
                                                     return;
                                                 }
+                                                if (!validateNewBookingDuration()) return;
 
                                                 setIsSaving(true);
                                                 const paddedTime = newBooking.time.padStart(5, '0');
@@ -513,7 +563,8 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                     time: paddedTime,
                                                     createdAt: new Date().toISOString(),
                                                     status: 'confirmed',
-                                                    professionalId: newBooking.professionalId || undefined
+                                                    professionalId: newBooking.professionalId || undefined,
+                                                    durationMinutes: bookingCaps.extended && Number(newBooking.durationMinutes) > 0 ? Number(newBooking.durationMinutes) : null
                                                 };
 
                                                 const success = await addBooking(bookingToAdd);
@@ -530,7 +581,8 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                         professionalId: '',
                                                         date: new Date().toISOString().split('T')[0],
                                                         time: '10:00',
-                                                        paymentMethod: 'cash'
+                                                        paymentMethod: 'cash',
+                                                        durationMinutes: ''
                                                     });
                                                 }
                                                 setIsSaving(false);
@@ -546,6 +598,7 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                     alert('Por favor complete Nombre y Servicio');
                                                     return;
                                                 }
+                                                if (!validateNewBookingDuration()) return;
 
                                                 setIsSaving(true);
                                                 const paddedTime = newBooking.time.padStart(5, '0');
@@ -561,7 +614,8 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                     time: paddedTime,
                                                     createdAt: new Date().toISOString(),
                                                     status: 'confirmed',
-                                                    professionalId: newBooking.professionalId || undefined
+                                                    professionalId: newBooking.professionalId || undefined,
+                                                    durationMinutes: bookingCaps.extended && Number(newBooking.durationMinutes) > 0 ? Number(newBooking.durationMinutes) : null
                                                 };
 
                                                 const success = await addBooking(bookingToAdd);
@@ -738,6 +792,45 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                     </div>
                 )}
 
+                {pendingClientChanges.length > 0 && (
+                    <div className="mb-6 p-4 rounded-2xl bg-violet-50/70 border border-violet-200">
+                        <p className="text-xs font-bold text-violet-700 uppercase mb-3">
+                            Cambios hechos por clientas ({pendingClientChanges.length})
+                        </p>
+                        <div className="space-y-2">
+                            {pendingClientChanges.map(group => {
+                                const first = group[0];
+                                const cancelled = group.every(b => b.status === 'cancelled');
+                                return (
+                                    <div key={first.groupId || first.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                                        <span className="text-stone-700">
+                                            <strong>{first.clientName}</strong> — {formatDate(first.date)}, {first.time}
+                                            {' · '}{group.map(b => b.serviceName.trim()).join(' + ')}
+                                            <span className={`ml-2 text-[10px] font-bold uppercase ${cancelled ? 'text-stone-500' : 'text-violet-700'}`}>
+                                                {cancelled ? 'Cancelada' : 'Modificada'}
+                                            </span>
+                                        </span>
+                                        <span className="flex gap-3">
+                                            <button
+                                                onClick={() => { setFilterStatus('all'); setShowHistorical(false); setSelectedDate(first.date.slice(0, 10)); }}
+                                                className="text-[10px] font-bold text-blue-600 hover:text-blue-800 uppercase"
+                                            >
+                                                Ver día
+                                            </button>
+                                            <button
+                                                onClick={() => markChangeSeen(group.map(b => b.id))}
+                                                className="text-[10px] font-bold text-violet-600 hover:text-violet-800 uppercase"
+                                            >
+                                                ✓ Visto
+                                            </button>
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+
                 <div className="space-y-3 max-h-[600px] overflow-y-auto pr-2 custom-scrollbar">
                     {filteredBookings.length === 0 ? (
                         <div className="text-center py-16 text-stone-400 italic bg-white rounded-xl border-2 border-dashed border-stone-100">
@@ -747,7 +840,7 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                         filteredBookings.map((booking) => (
                             <div
                                 key={booking.id}
-                                className="bg-white border border-stone-100 hover:border-gold-200 p-5 rounded-2xl transition-all group active:scale-[0.98]"
+                                className={`bg-white border hover:border-gold-200 p-5 rounded-2xl transition-all group active:scale-[0.98] ${booking.modifiedByClient ? 'border-violet-200 ring-1 ring-violet-100' : 'border-stone-100'} ${booking.status === 'cancelled' ? 'opacity-60' : ''}`}
                             >
                                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                                     <div className="flex-1">
@@ -760,7 +853,31 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                         {booking.clientPhone && (
                                             <p className="text-stone-500 text-xs font-mono mb-1">📞 {booking.clientPhone}</p>
                                         )}
-                                        <p className="text-stone-400 text-sm font-medium mb-3">{booking.serviceName} • {getProfessionalName(booking.professionalId)}</p>
+                                        <p className={`text-stone-400 text-sm font-medium mb-3 ${booking.status === 'cancelled' ? 'line-through' : ''}`}>
+                                            {booking.serviceName} • {getProfessionalName(booking.professionalId)}
+                                            {bookingCaps.extended && booking.status !== 'cancelled' && (
+                                                hasUnknownDuration(booking, services) ? (
+                                                    <span className="ml-2 text-[10px] font-bold text-amber-600 not-italic" title="Edita el turno e indica la duración para que la web no ofrezca este horario a otra clienta">
+                                                        ⏱ sin duración (cuenta 30 min)
+                                                    </span>
+                                                ) : booking.durationMinutes ? (
+                                                    <span className="ml-2 text-[10px] text-stone-400">⏱ {formatDurationLabel(booking.durationMinutes)}</span>
+                                                ) : null
+                                            )}
+                                        </p>
+                                        {booking.modifiedByClient && (
+                                            <div className="flex items-center gap-2 mb-3">
+                                                <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-200">
+                                                    {booking.status === 'cancelled' ? 'CANCELADO POR LA CLIENTA' : 'MODIFICADO POR LA CLIENTA'}
+                                                </span>
+                                                <button
+                                                    onClick={() => markChangeSeen([booking.id])}
+                                                    className="text-[10px] font-bold text-violet-600 hover:text-violet-800 uppercase"
+                                                >
+                                                    ✓ Visto
+                                                </button>
+                                            </div>
+                                        )}
 
                                         <div className="flex items-center gap-4 text-xs">
                                             <span className="text-stone-400 font-bold">
@@ -787,6 +904,9 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                             <option value="confirmed">CONFIRMADO</option>
                                             <option value="attended">ATENDIDO</option>
                                             <option value="absent">AUSENTE</option>
+                                            {(bookingCaps.extended || booking.status === 'cancelled') && (
+                                                <option value="cancelled">CANCELADO</option>
+                                            )}
                                         </select>
 
                                         <div className="flex gap-2">
@@ -879,7 +999,8 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                             professionalId: savedBooking.professionalId || '',
                             date: savedBooking.date.split('T')[0], // Keep the same date as the edited booking
                             time: '10:00',
-                            paymentMethod: 'cash'
+                            paymentMethod: 'cash',
+                            durationMinutes: ''
                         });
 
                         // Scroll to top to see the form

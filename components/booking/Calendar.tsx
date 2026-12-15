@@ -29,7 +29,7 @@ interface CalendarProps {
 
 export function Calendar({ onSelect, onBack, currentServiceDuration = 30, excludeBookingIds = [], stepLabel }: CalendarProps) {
     const { t } = useLanguage();
-    const { blockedDates, timeBlocks, bookings, services, team, professionalBlocks } = useConfig();
+    const { blockedDates, timeBlocks, bookings, services, team, professionalBlocks, bookingsLoaded, bookingsLoadError } = useConfig();
     const [currentDate, setCurrentDate] = useState(new Date());
     const [selectedDate, setSelectedDate] = useState<Date | null>(null);
     const [selectedTime, setSelectedTime] = useState<string | null>(null);
@@ -120,6 +120,20 @@ export function Calendar({ onSelect, onBack, currentServiceDuration = 30, exclud
                 </p>
             </div>
 
+            {/* Hasta tener todos los turnos no se muestra disponibilidad (se vería todo libre). */}
+            {!bookingsLoaded ? (
+                <div className="py-16 text-center">
+                    {bookingsLoadError ? (
+                        <p className="text-sm text-stone-500">{t('booking_multi.load_error')}</p>
+                    ) : (
+                        <div className="flex flex-col items-center gap-4">
+                            <div className="w-10 h-10 rounded-full border-2 border-stone-100 border-t-[#C5A02E] animate-spin" />
+                            <p className="text-stone-400 text-xs font-bold uppercase tracking-widest">{t('booking_multi.loading_availability')}</p>
+                        </div>
+                    )}
+                </div>
+            ) : (
+            <>
             {/* Calendar Navigation */}
             <div className="flex items-center justify-between px-4 mb-6">
                 <button onClick={handlePrevMonth} className="p-2 hover:bg-stone-100 rounded-full text-stone-500 hover:text-[#C5A02E] transition-all">←</button>
@@ -206,6 +220,9 @@ export function Calendar({ onSelect, onBack, currentServiceDuration = 30, exclud
                         ))}
                     </div>
                 </div>
+            )}
+
+            </>
             )}
 
             <div className="pt-4">

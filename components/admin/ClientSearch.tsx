@@ -78,10 +78,11 @@ export function ClientSearch() {
                 const isPast = bookingDate < now;
                 const isAbsent = booking.status === 'absent';
                 const isAttended = booking.status === 'attended';
+                const isCancelled = booking.status === 'cancelled';
 
                 // Categorize booking
                 // Past bookings, Attended, or Absent go to pastBookings
-                if (isAttended || isAbsent || isPast) {
+                if (isAttended || isAbsent || isCancelled || isPast) {
                     client.pastBookings.push(booking);
                     
                     if (isAttended) {
@@ -121,6 +122,7 @@ export function ClientSearch() {
         confirmed: 'bg-emerald-50 text-emerald-600 border-emerald-100',
         attended: 'bg-blue-50 text-blue-600 border-blue-100',
         absent: 'bg-red-50 text-red-600 border-red-100',
+        cancelled: 'bg-stone-50 text-stone-400 border-stone-200 line-through',
     };
 
     return (

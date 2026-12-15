@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useConfig, Booking } from '@/context/ConfigContext';
 import { Button } from '@/components/ui/Button';
-import { getSlotsForDate } from '@/utils/date-helpers';
+import { getSlotsForDate, minutesFromMidnight, parseDuration } from '@/utils/date-helpers';
+import {
+    describeScheduleConflict,
+    findBookingService,
+    findOverlappingBookings,
+    isActiveBooking,
+    isSlotFree,
+} from '@/utils/booking-helpers';
 
 interface EditBookingModalProps {
     booking: Booking;
@@ -10,9 +17,59 @@ interface EditBookingModalProps {
 }
 
 export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAddAnother }: EditBookingModalProps) {
-    const { team, updateBooking, services } = useConfig();
+    const { team, updateBooking, services, bookings, professionalBlocks, bookingCaps } = useConfig();
     const [editingBooking, setEditingBooking] = useState<Booking>(initialBooking);
     const [isSaving, setIsSaving] = useState(false);
+
+    // ── Duración y superposición ──
+    const durationValue = editingBooking.durationMinutes && editingBooking.durationMinutes > 0 ? editingBooking.durationMinutes : null;
+    const linkedService = findBookingService(editingBooking, services);
+    const serviceMinutes = linkedService ? parseDuration(linkedService.duration) : 0;
+    const effectiveDuration = (bookingCaps.extended && durationValue) || (serviceMinutes > 0 ? serviceMinutes : 30);
+    const dateStr = editingBooking.date.slice(0, 10);
+
+    // Solo se avisa si cambió algo que afecta la agenda (día, hora, duración, servicio o reactivar el turno).
+    const initialDuration = (bookingCaps.extended && initialBooking.durationMinutes) || null;
+    const scheduleChanged =
+        dateStr !== initialBooking.date.slice(0, 10) ||
+        editingBooking.time !== initialBooking.time ||
+        (bookingCaps.extended && (durationValue || null) !== initialDuration) ||
+        editingBooking.serviceId !== initialBooking.serviceId ||
+        editingBooking.serviceName !== initialBooking.serviceName ||
+        (isActiveBooking(editingBooking) && !isActiveBooking(initialBooking));
+
+    const conflictWarning = (() => {
+        if (!isActiveBooking(editingBooking)) return null;
+        const ctx = { bookings, services, team, professionalBlocks, timeBlocks: [] };
+        if (isSlotFree(dateStr, editingBooking.time, effectiveDuration, ctx, [editingBooking.id])) return null;
+        const overlapping = findOverlappingBookings(dateStr, editingBooking.time, effectiveDuration, bookings, services, [editingBooking.id]);
+        return describeScheduleConflict(overlapping);
+    })();
+
+    // Otros turnos de la misma cita (reserva web de varios servicios).
+    const siblings = editingBooking.groupId
+        ? bookings.filter(b => b.groupId === editingBooking.groupId && b.id !== editingBooking.id && isActiveBooking(b))
+        : [];
+
+    const timeOptions = (() => {
+        const slots = getSlotsForDate(new Date(editingBooking.date), 15);
+        if (editingBooking.time && !slots.includes(editingBooking.time)) {
+            return [...slots, editingBooking.time].sort((a, b) => minutesFromMidnight(a) - minutesFromMidnight(b));
+        }
+        return slots;
+    })();
+
+    /** Valida duración y, si hay superposición, pide confirmación (se permite sobreturno). */
+    const confirmBeforeSave = (): boolean => {
+        if (bookingCaps.extended && editingBooking.durationMinutes != null && !(editingBooking.durationMinutes > 0 && editingBooking.durationMinutes <= 720)) {
+            alert('La duración debe estar entre 1 y 720 minutos (o dejarla vacía para usar la del servicio).');
+            return false;
+        }
+        if (scheduleChanged && conflictWarning) {
+            return window.confirm(`${conflictWarning}\n\n¿Guardar igual?`);
+        }
+        return true;
+    };
 
     // Update local state if prop changes (though usually this component is mounted conditionally)
     useEffect(() => {
@@ -20,6 +77,7 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
     }, [initialBooking]);
 
     const handleSave = async () => {
+        if (!confirmBeforeSave()) return;
         setIsSaving(true);
         const success = await updateBooking(editingBooking);
         if (success) {
@@ -29,6 +87,7 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
     };
 
     const handleSaveAndAddAnother = async () => {
+        if (!confirmBeforeSave()) return;
         setIsSaving(true);
         const success = await updateBooking(editingBooking);
         if (success && onSaveAndAddAnother) {
@@ -100,7 +159,7 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
                                 onChange={e => {
                                     const val = e.target.value;
                                     if (val === 'custom') {
-                                        setEditingBooking({ ...editingBooking, serviceId: '', serviceName: '' });
+                                        setEditingBooking({ ...editingBooking, serviceId: '', serviceName: '', durationMinutes: null });
                                     } else {
                                         const s = services.find(serv => serv.id === val);
                                         if (s) {
@@ -108,7 +167,8 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
                                                 ...editingBooking, 
                                                 serviceId: s.id, 
                                                 serviceName: s.name, 
-                                                price: editingBooking.price || s.promo_price || s.price 
+                                                price: editingBooking.price || s.promo_price || s.price,
+                                                durationMinutes: null
                                             });
                                         }
                                     }
@@ -144,6 +204,27 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
                                 step="0.01"
                             />
                         </div>
+                        {bookingCaps.extended && (
+                            <div>
+                                <label className="block text-xs font-bold text-stone-400 mb-2 uppercase">Duración (minutos)</label>
+                                <input
+                                    type="number"
+                                    value={editingBooking.durationMinutes ?? ''}
+                                    onChange={e => {
+                                        const v = e.target.value;
+                                        setEditingBooking({ ...editingBooking, durationMinutes: v === '' ? null : Math.round(Number(v)) });
+                                    }}
+                                    className="w-full px-4 py-3 rounded-xl border border-stone-200"
+                                    placeholder={serviceMinutes > 0 ? `${serviceMinutes} (la del servicio)` : 'Ej: 60'}
+                                    min="1"
+                                    max="720"
+                                    step="5"
+                                />
+                                {!durationValue && serviceMinutes <= 0 && (
+                                    <p className="text-xs text-amber-600 mt-1">Sin duración: la agenda lo cuenta como 30 min. Indícala para que la web no ofrezca este horario a otra clienta.</p>
+                                )}
+                            </div>
+                        )}
                         <div>
                             <label className="block text-xs font-bold text-stone-400 mb-2 uppercase">Profesional</label>
                             <select
@@ -206,10 +287,18 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
                                 }}
                                 className="w-full px-4 py-3 rounded-xl border border-stone-200"
                             >
-                                {getSlotsForDate(new Date(editingBooking.date), 15).map(t => (
+                                {timeOptions.map(t => (
                                     <option key={t} value={t}>{t}</option>
                                 ))}
                             </select>
+                            {conflictWarning && (
+                                <p className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 mt-2">⚠️ {conflictWarning}</p>
+                            )}
+                            {siblings.length > 0 && (
+                                <p className="text-xs text-stone-500 mt-2">
+                                    Esta cita tiene {siblings.length + 1} servicios ({siblings.map(b => `${b.time} ${b.serviceName.trim()}`).join(', ')}). Cambiar este turno no mueve los demás.
+                                </p>
+                            )}
                         </div>
                         <div>
                             <label className="block text-xs font-bold text-stone-400 mb-2 uppercase">Método de Pago</label>
@@ -285,6 +374,9 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
                                 <option value="confirmed">CONFIRMADO</option>
                                 <option value="attended">ATENDIDO</option>
                                 <option value="absent">AUSENTE</option>
+                                {(bookingCaps.extended || initialBooking.status === 'cancelled') && (
+                                    <option value="cancelled">CANCELADO</option>
+                                )}
                             </select>
                         </div>
                     </div>
