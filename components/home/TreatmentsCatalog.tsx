@@ -85,7 +85,7 @@ export function TreatmentsCatalog() {
 
                 {!isLoaded ? (
                     <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
-                        {[0, 1, 2].map(i => <div key={i} className="h-56 rounded-3xl bg-champagne-50/70 border border-champagne-200/60 animate-pulse" />)}
+                        {[0, 1, 2].map(i => <div key={i} className="h-56 rounded-3xl bg-sand-50/70 border border-sand-200/60 animate-pulse" />)}
                     </div>
                 ) : visible.length === 0 ? (
                     <div className="mt-14 rounded-3xl border border-dashed border-stone-300 p-12 text-center">
@@ -143,7 +143,7 @@ function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCa
     const description = getServiceDescription(service, language);
 
     return (
-        <article className="group relative flex flex-col rounded-3xl border border-champagne-200 bg-linear-160 from-champagne-50 to-champagne-100 p-6 md:p-7 transition-all duration-300 hover:-translate-y-1 hover:border-gold-500 hover:shadow-[0_24px_50px_-28px_rgba(120,90,40,0.45)]">
+        <article className="group relative flex flex-col rounded-3xl border border-sand-200 bg-linear-160 from-sand-50 to-sand-100 p-6 md:p-7 transition-all duration-300 hover:-translate-y-1 hover:border-gold-500 hover:shadow-[0_24px_50px_-28px_rgba(120,90,40,0.45)]">
             {showPhoto && (
                 <div className="-mx-6 -mt-6 mb-6 aspect-[4/3] overflow-hidden rounded-t-3xl bg-cream-100 md:-mx-7 md:-mt-7">
                     <img
@@ -163,7 +163,7 @@ function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCa
             {description && <p className="mt-3 text-sm leading-relaxed text-stone-700 line-clamp-3">{description}</p>}
 
             <div className="mt-auto pt-6">
-                <div className="flex items-end justify-between border-t border-champagne-200/80 pt-4">
+                <div className="flex items-end justify-between border-t border-sand-200/80 pt-4">
                     <span className="text-xs text-stone-700/80">{minutes > 0 ? formatDurationLabel(minutes) : ''}</span>
                     <span className="text-right">
                         {service.promo_price ? (
