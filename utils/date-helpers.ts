@@ -145,6 +145,12 @@ export function normalizeToSpain(date: Date): Date {
 }
 
 /**
+ * Lo que ocupa en la agenda un turno sin duración propia ni servicio reconocible
+ * (los que se cargan a mano en el panel). Único lugar donde se define.
+ */
+export const DEFAULT_BOOKING_MINUTES = 60;
+
+/**
  * Parses a duration string (e.g. "60 min", "1 h 30 min") into specific minutes
  */
 export function parseDuration(durationStr: string): number {
@@ -248,7 +254,7 @@ export function checkAvailability(
             // Fallback to name search for manual/legacy bookings without serviceId
             const bookingService = services.find(s => s.id === booking.serviceId) || 
                                    services.find(s => s.name.toLowerCase() === booking.serviceName?.toLowerCase());
-            const bookingDuration = bookingService ? parseDuration(bookingService.duration) : 30; // Default 30 min safety
+            const bookingDuration = bookingService ? parseDuration(bookingService.duration) : DEFAULT_BOOKING_MINUTES;
 
             const bookingEnd = bookingStart + bookingDuration;
 

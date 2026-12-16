@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useConfig, Booking } from '@/context/ConfigContext';
 import { Button } from '@/components/ui/Button';
-import { getSlotsForDate, minutesFromMidnight, parseDuration } from '@/utils/date-helpers';
+import { DEFAULT_BOOKING_MINUTES, getSlotsForDate, minutesFromMidnight, parseDuration } from '@/utils/date-helpers';
 import {
     describeScheduleConflict,
     findBookingService,
     findOverlappingBookings,
     isActiveBooking,
     isSlotFree,
+    formatDurationLabel,
 } from '@/utils/booking-helpers';
 
 import { useFreshConflict } from './useFreshConflict';
@@ -28,7 +29,7 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
     const durationValue = editingBooking.durationMinutes && editingBooking.durationMinutes > 0 ? editingBooking.durationMinutes : null;
     const linkedService = findBookingService(editingBooking, services);
     const serviceMinutes = linkedService ? parseDuration(linkedService.duration) : 0;
-    const effectiveDuration = (bookingCaps.extended && durationValue) || (serviceMinutes > 0 ? serviceMinutes : 30);
+    const effectiveDuration = (bookingCaps.extended && durationValue) || (serviceMinutes > 0 ? serviceMinutes : DEFAULT_BOOKING_MINUTES);
     const dateStr = editingBooking.date.slice(0, 10);
 
     // Solo se avisa si cambió algo que afecta la agenda (día, hora, duración, servicio o reactivar el turno).
@@ -218,13 +219,13 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
                                         setEditingBooking({ ...editingBooking, durationMinutes: v === '' ? null : Math.round(Number(v)) });
                                     }}
                                     className="w-full px-4 py-3 rounded-xl border border-stone-200"
-                                    placeholder={serviceMinutes > 0 ? `${serviceMinutes} (la del servicio)` : 'Ej: 60'}
+                                    placeholder={serviceMinutes > 0 ? `${serviceMinutes} (la del servicio)` : `${DEFAULT_BOOKING_MINUTES} (si la dejas vacía)`}
                                     min="1"
                                     max="720"
                                     step="5"
                                 />
                                 {!durationValue && serviceMinutes <= 0 && (
-                                    <p className="text-xs text-amber-600 mt-1">Sin duración: la agenda lo cuenta como 30 min. Indícala para que la web no ofrezca este horario a otra clienta.</p>
+                                    <p className="text-xs text-amber-600 mt-1">Sin duración: la agenda lo cuenta como {formatDurationLabel(DEFAULT_BOOKING_MINUTES)}. Si dura más o menos, indícala para que la web no ofrezca ese horario a otra clienta.</p>
                                 )}
                             </div>
                         )}

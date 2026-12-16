@@ -5,15 +5,12 @@
  * vive acá, para que el calendario, la verificación al guardar y la
  * modificación de turnos usen exactamente la misma lógica.
  */
-import { minutesFromMidnight, parseDuration } from './date-helpers';
+import { DEFAULT_BOOKING_MINUTES, minutesFromMidnight, parseDuration } from './date-helpers';
 import type { Service } from '@/components/booking/ServiceSelection';
 import type { Booking, ProfessionalBlock, TeamMember, TimeBlock } from '@/context/ConfigContext';
 
 /** Duración que ocupa un bloqueo manual de horario (los bloqueos se crean por franjas de 30 min). */
 const TIME_BLOCK_MINUTES = 30;
-
-/** Duración por defecto cuando no se encuentra el servicio de un turno (igual que checkAvailability). */
-const DEFAULT_BOOKING_MINUTES = 30;
 
 /** Un turno ocupa lugar salvo que esté marcado como ausente o cancelado. */
 export function isActiveBooking(booking: Pick<Booking, 'status'>): boolean {
@@ -31,7 +28,7 @@ export function findBookingService(booking: Pick<Booking, 'serviceId' | 'service
  * Duración en minutos de un turno existente:
  * 1. la duración guardada en el propio turno (si la tiene),
  * 2. si no, la de su servicio,
- * 3. si no, 30 min.
+ * 3. si no, la duración por defecto (DEFAULT_BOOKING_MINUTES).
  */
 export function getBookingDuration(
     booking: Pick<Booking, 'serviceId' | 'serviceName'> & { durationMinutes?: number | null },
@@ -43,7 +40,7 @@ export function getBookingDuration(
     return minutes > 0 ? minutes : DEFAULT_BOOKING_MINUTES;
 }
 
-/** true si el turno no tiene duración propia ni un servicio reconocible (cuenta como 30 min). */
+/** true si el turno no tiene duración propia ni un servicio reconocible (cuenta la duración por defecto). */
 export function hasUnknownDuration(
     booking: Pick<Booking, 'serviceId' | 'serviceName'> & { durationMinutes?: number | null },
     services: Service[]

@@ -4,8 +4,8 @@ import React, { useState } from 'react';
 import { useConfig, Booking } from '@/context/ConfigContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { formatDate, getSlotsForDate, parseDuration } from '@/utils/date-helpers';
-import { describeScheduleConflict, findBookingService, findOverlappingBookings, formatDurationLabel, getBookingDuration, hasUnknownDuration, isActiveBooking, isSlotFree } from '@/utils/booking-helpers';
+import { DEFAULT_BOOKING_MINUTES, formatDate, getSlotsForDate, parseDuration } from '@/utils/date-helpers';
+import { describeScheduleConflict, findOverlappingBookings, formatDurationLabel, getBookingDuration, hasUnknownDuration, isActiveBooking, isSlotFree } from '@/utils/booking-helpers';
 import { ClinicalHistoryModal } from '../staff/ClinicalHistoryModal';
 import { EditBookingModal } from './EditBookingModal';
 import { useFreshConflict } from './useFreshConflict';
@@ -41,12 +41,10 @@ export function BookingList() {
     const [isOverbooking, setIsOverbooking] = useState(false);
     const [availabilityWarning, setAvailabilityWarning] = useState<string | null>(null);
 
-    /** Duración del turno que se está creando: la escrita, o la del servicio elegido, o 30 min. */
+    /** Duración del turno que se está creando: la escrita, o la de su servicio, o la de por defecto. */
     const getNewBookingDuration = (): number => {
         if (bookingCaps.extended && Number(newBooking.durationMinutes) > 0) return Number(newBooking.durationMinutes);
-        const selectedService = findBookingService({ serviceId: newBooking.serviceId, serviceName: newBooking.serviceName }, services);
-        const minutes = selectedService ? parseDuration(selectedService.duration) : 0;
-        return minutes > 0 ? minutes : 30;
+        return getBookingDuration({ serviceId: newBooking.serviceId, serviceName: newBooking.serviceName }, services);
     };
 
     // Check availability and autocomplete client data
@@ -86,14 +84,10 @@ export function BookingList() {
         }
     }, [newBooking.date, newBooking.time, newBooking.professionalId, newBooking.clientPhone, newBooking.serviceId, newBooking.serviceName, newBooking.durationMinutes, isCreating, bookings]);
 
-    /** Validación del campo duración (obligatorio si el servicio no está en la lista). */
+    /** Validación del campo duración (vacío = la de su servicio o la de por defecto). */
     const validateNewBookingDuration = (): boolean => {
         if (!bookingCaps.extended) return true;
         const value = Number(newBooking.durationMinutes);
-        if (!newBooking.serviceId && !(value > 0)) {
-            alert('Indica la duración en minutos: el servicio no está en la lista y la agenda necesita saber cuánto dura.');
-            return false;
-        }
         if (newBooking.durationMinutes !== '' && !(value > 0 && value <= 720)) {
             alert('La duración debe estar entre 1 y 720 minutos.');
             return false;
@@ -488,14 +482,14 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                     {bookingCaps.extended && (
                                         <div>
                                             <label className="block text-xs font-bold text-stone-400 mb-2 uppercase">
-                                                Duración (minutos){!newBooking.serviceId && ' *'}
+                                                Duración (minutos)
                                             </label>
                                             <input
                                                 type="number"
                                                 value={newBooking.durationMinutes}
                                                 onChange={e => setNewBooking({ ...newBooking, durationMinutes: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0) })}
                                                 className="w-full px-4 py-3 rounded-xl border border-stone-200"
-                                                placeholder="Ej: 90"
+                                                placeholder={`${getBookingDuration({ serviceId: newBooking.serviceId, serviceName: newBooking.serviceName }, services)} (si la dejas vacía)`}
                                                 min="5"
                                                 max="720"
                                                 step="5"
@@ -595,7 +589,7 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                     createdAt: new Date().toISOString(),
                                                     status: 'confirmed',
                                                     professionalId: newBooking.professionalId || undefined,
-                                                    durationMinutes: bookingCaps.extended && Number(newBooking.durationMinutes) > 0 ? Number(newBooking.durationMinutes) : null
+                                                    durationMinutes: bookingCaps.extended ? getNewBookingDuration() : null
                                                 };
 
                                                 const success = await addBooking(bookingToAdd);
@@ -650,7 +644,7 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                     createdAt: new Date().toISOString(),
                                                     status: 'confirmed',
                                                     professionalId: newBooking.professionalId || undefined,
-                                                    durationMinutes: bookingCaps.extended && Number(newBooking.durationMinutes) > 0 ? Number(newBooking.durationMinutes) : null
+                                                    durationMinutes: bookingCaps.extended ? getNewBookingDuration() : null
                                                 };
 
                                                 const success = await addBooking(bookingToAdd);
@@ -892,8 +886,8 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                             {booking.serviceName} • {getProfessionalName(booking.professionalId)}
                                             {bookingCaps.extended && booking.status !== 'cancelled' && (
                                                 hasUnknownDuration(booking, services) ? (
-                                                    <span className="ml-2 text-[10px] font-bold text-amber-600 not-italic" title="Edita el turno e indica la duración para que la web no ofrezca este horario a otra clienta">
-                                                        ⏱ sin duración (cuenta 30 min)
+                                                    <span className="ml-2 text-[10px] font-bold text-amber-600 not-italic" title="Si dura más o menos, edita el turno e indica la duración: la web no ofrecerá ese rango a otra clienta">
+                                                        ⏱ sin duración (cuenta {formatDurationLabel(DEFAULT_BOOKING_MINUTES)})
                                                     </span>
                                                 ) : booking.durationMinutes ? (
                                                     <span className="ml-2 text-[10px] text-stone-400">⏱ {formatDurationLabel(booking.durationMinutes)}</span>
