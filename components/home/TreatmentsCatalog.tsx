@@ -85,7 +85,7 @@ export function TreatmentsCatalog() {
 
                 {!isLoaded ? (
                     <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
-                        {[0, 1, 2].map(i => <div key={i} className="h-56 rounded-3xl bg-white/70 border border-stone-200/60 animate-pulse" />)}
+                        {[0, 1, 2].map(i => <div key={i} className="h-56 rounded-3xl bg-champagne-50/70 border border-champagne-200/60 animate-pulse" />)}
                     </div>
                 ) : visible.length === 0 ? (
                     <div className="mt-14 rounded-3xl border border-dashed border-stone-300 p-12 text-center">
@@ -143,7 +143,7 @@ function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCa
     const description = getServiceDescription(service, language);
 
     return (
-        <article className="group relative flex flex-col rounded-3xl border border-stone-200/70 bg-white p-6 md:p-7 transition-all duration-300 hover:-translate-y-1 hover:border-gold-400/50 hover:shadow-[0_24px_50px_-28px_rgba(120,90,40,0.45)]">
+        <article className="group relative flex flex-col rounded-3xl border border-champagne-200 bg-linear-160 from-champagne-50 to-champagne-100 p-6 md:p-7 transition-all duration-300 hover:-translate-y-1 hover:border-gold-500 hover:shadow-[0_24px_50px_-28px_rgba(120,90,40,0.45)]">
             {showPhoto && (
                 <div className="-mx-6 -mt-6 mb-6 aspect-[4/3] overflow-hidden rounded-t-3xl bg-cream-100 md:-mx-7 md:-mt-7">
                     <img
@@ -158,18 +158,18 @@ function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCa
             {service.promo_price ? (
                 <span className="absolute right-5 top-5 z-[1] rounded-full bg-gold-500 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-white">Promo</span>
             ) : null}
-            <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-gold-600/90">{categoryLabel}</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-gold-700">{categoryLabel}</p>
             <h4 className={`mt-3 font-serif text-xl leading-snug text-stone-800 ${showPhoto ? '' : 'pr-14'}`}>{getServiceName(service, language)}</h4>
-            {description && <p className="mt-3 text-sm leading-relaxed text-stone-500 line-clamp-3">{description}</p>}
+            {description && <p className="mt-3 text-sm leading-relaxed text-stone-700 line-clamp-3">{description}</p>}
 
             <div className="mt-auto pt-6">
-                <div className="flex items-end justify-between border-t border-stone-100 pt-4">
-                    <span className="text-xs text-stone-400">{minutes > 0 ? formatDurationLabel(minutes) : ''}</span>
+                <div className="flex items-end justify-between border-t border-champagne-200/80 pt-4">
+                    <span className="text-xs text-stone-700/80">{minutes > 0 ? formatDurationLabel(minutes) : ''}</span>
                     <span className="text-right">
                         {service.promo_price ? (
                             <>
-                                <span className="mr-2 text-sm text-stone-400 line-through">€{service.price.toLocaleString()}</span>
-                                <span className="font-serif text-2xl text-gold-600">€{service.promo_price.toLocaleString()}</span>
+                                <span className="mr-2 text-sm text-stone-700/80 line-through">€{service.price.toLocaleString()}</span>
+                                <span className="font-serif text-2xl text-gold-700">€{service.promo_price.toLocaleString()}</span>
                             </>
                         ) : (
                             <span className="font-serif text-2xl text-stone-800">€{service.price.toLocaleString()}</span>
@@ -178,7 +178,7 @@ function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCa
                 </div>
                 <Link
                     href={`/reservar?servicio=${encodeURIComponent(service.id)}`}
-                    className="mt-5 inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.25em] text-stone-800 transition-colors group-hover:text-gold-600 after:absolute after:inset-0 after:rounded-3xl after:content-['']"
+                    className="mt-5 inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.25em] text-stone-800 transition-colors group-hover:text-gold-700 after:absolute after:inset-0 after:rounded-3xl after:content-['']"
                 >
                     {t('site.book_this')}
                     <span className="transition-transform group-hover:translate-x-1" aria-hidden>→</span>
