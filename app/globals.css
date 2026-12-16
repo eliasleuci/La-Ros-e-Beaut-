@@ -10,10 +10,10 @@
   --color-gold-500: #C5A02E;
   --color-gold-600: #A68626;
   --color-gold-700: #6F5515;
-  /* Tarjetas de tratamientos (tono arena): fondo claro, fondo oscuro y borde */
-  --color-sand-50: #EFE7DC;
-  --color-sand-100: #E2D6C6;
-  --color-sand-200: #CDBDA6;
+  /* Tarjetas de tratamientos (champán claro): fondo arriba, fondo abajo y borde */
+  --color-card-50: #FDF9EF;
+  --color-card-100: #F8F0DD;
+  --color-card-200: #E3D2A2;
 
   --color-cream-50: #FAF9F6;
   /* Main Background */
