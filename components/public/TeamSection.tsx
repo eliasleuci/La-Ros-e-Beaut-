@@ -14,7 +14,7 @@ export function TeamSection() {
     if (visibleTeam.length === 0) return null;
 
     return (
-        <section id="equipo" className="scroll-mt-20 bg-cream-100/70 py-20 md:py-28">
+        <section id="equipo" className="scroll-mt-20 border-y border-gold-400/20 bg-gold-400/[0.07] py-20 md:py-28">
             <div className="mx-auto max-w-6xl px-6">
                 <SectionHeading
                     center

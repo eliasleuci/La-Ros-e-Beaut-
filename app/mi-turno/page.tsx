@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { MarbleBackground } from '@/components/site/MarbleBackground';
 import { BrandLogo, LanguageToggle } from '@/components/site/SiteHeader';
 import { Calendar } from '@/components/booking/Calendar';
 import { ServiceSelection, Service } from '@/components/booking/ServiceSelection';
@@ -510,7 +511,8 @@ function MiTurno() {
 
 function PageShell({ children }: { children: React.ReactNode }) {
     return (
-        <div className="min-h-screen bg-cream-50 py-8 px-4">
+        <div className="relative isolate min-h-screen py-8 px-4">
+            <MarbleBackground />
             <div className="max-w-md mx-auto">
                 <div className="flex items-center justify-between mb-8">
                     <BrandLogo />

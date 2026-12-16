@@ -61,7 +61,7 @@ export function TreatmentsCatalog() {
                 />
 
                 {/* Buscador + categorías */}
-                <div className="mt-10 sticky top-[72px] z-20 -mx-6 bg-cream-50/95 px-6 pb-4 pt-3 backdrop-blur-md md:static md:mx-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+                <div className="mt-10 sticky top-[72px] z-20 -mx-6 bg-cream-50/85 px-6 pb-4 pt-3 backdrop-blur-md md:static md:mx-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
                     <label className="flex max-w-md items-center gap-3 border-b border-stone-300 pb-3 focus-within:border-gold-500 transition-colors">
                         <Search className="h-4 w-4 text-stone-400" strokeWidth={1.5} />
                         <input
@@ -147,7 +147,7 @@ function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCa
             {showPhoto && (
                 <div className="-mx-6 -mt-6 mb-6 aspect-[4/3] overflow-hidden rounded-t-3xl bg-cream-100 md:-mx-7 md:-mt-7">
                     <img
-                        src={photo || '/branding/marble-bg.png'}
+                        src={photo || '/branding/marble-bg.webp'}
                         alt={photo ? getServiceName(service, language) : ''}
                         loading="lazy"
                         decoding="async"

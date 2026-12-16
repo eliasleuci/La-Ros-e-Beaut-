@@ -37,7 +37,7 @@ export function ReviewsSection() {
     const labelClass = 'block text-[11px] font-bold uppercase tracking-[0.22em] text-stone-500';
 
     return (
-        <section id="opiniones" className="scroll-mt-20 bg-cream-100/70 py-20 md:py-28">
+        <section id="opiniones" className="scroll-mt-20 border-y border-gold-400/20 bg-gold-400/[0.07] py-20 md:py-28">
             <div className="mx-auto max-w-6xl px-6">
                 <SectionHeading center eyebrow={t('site.reviews_eyebrow')} title={t('reviews.title')} />
 

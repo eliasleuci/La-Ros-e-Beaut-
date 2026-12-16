@@ -68,7 +68,7 @@ export function SiteHeader() {
     }, []);
 
     return (
-        <header className={`sticky top-0 z-40 transition-all duration-300 ${scrolled || open ? 'bg-cream-50/95 backdrop-blur-md border-b border-stone-200/70 shadow-[0_8px_30px_-20px_rgba(0,0,0,0.25)]' : 'bg-cream-50/70 backdrop-blur-sm border-b border-transparent'}`}>
+        <header className={`sticky top-0 z-40 transition-all duration-300 ${scrolled || open ? 'bg-cream-50/95 backdrop-blur-md border-b border-stone-200/70 shadow-[0_8px_30px_-20px_rgba(0,0,0,0.25)]' : 'border-b border-transparent'}`}>
             <div className="mx-auto flex h-[72px] max-w-6xl items-center justify-between gap-6 px-5 md:px-6">
                 <BrandLogo />
 

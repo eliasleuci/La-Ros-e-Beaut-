@@ -13,12 +13,8 @@ export function HeroSection() {
     const whatsappUrl = `https://wa.me/${businessPhone.replace(/\D/g, '')}`;
 
     return (
-        <section id="inicio" className="relative -mt-[72px] overflow-hidden scroll-mt-24">
-            <img src="/branding/marble-bg.png" alt="" aria-hidden className="absolute inset-0 h-full w-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-b from-white/40 via-cream-50/30 to-cream-50" aria-hidden />
-            <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-cream-50 to-transparent" aria-hidden />
-
-            <div className="relative mx-auto flex min-h-[92svh] max-w-5xl flex-col items-center justify-center px-6 pt-[120px] pb-20 text-center md:min-h-[88vh]">
+        <section id="inicio" className="-mt-[72px] scroll-mt-24">
+            <div className="mx-auto flex min-h-[92svh] max-w-5xl flex-col items-center justify-center px-6 pt-[120px] pb-20 text-center md:min-h-[88vh]">
                 <p className="flex items-center gap-4 text-[11px] font-bold uppercase tracking-[0.35em] text-gold-600 animate-in fade-in duration-700">
                     <span className="h-px w-10 bg-gold-500/70" aria-hidden />
                     {t('common.cordoba')} · {t('common.argentina')}
