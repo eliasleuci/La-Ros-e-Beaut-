@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useConfig } from '@/context/ConfigContext';
 import { Check, Search, X } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
@@ -9,8 +9,9 @@ import {
     getCategoryLabel,
     getServiceDescription,
     getServiceName,
+    getVisibleGroups,
     groupServicesByCategory,
-    serviceMatches,
+    resolveCategory,
 } from '@/utils/service-catalog';
 import { btnDark, hideScrollbar } from '@/components/site/styles';
 
@@ -46,11 +47,23 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
     const services = hiddenIds.length > 0 ? allServices.filter(s => !hiddenIds.includes(s.id)) : allServices;
     const { t, language } = useLanguage();
     const [query, setQuery] = useState('');
-    const [active, setActive] = useState<string>('all');
+    // Si ya viene con servicios marcados, abre en la categoría del primero.
+    const [chosen, setChosen] = useState<string | null>(() => (initialSelected[0] ? initialSelected[0].category || 'Otros' : null));
     const [selectedIds, setSelectedIds] = useState<string[]>(() => initialSelected.map(s => s.id));
     // La lista tiene su propio scroll: al filtrar, volver arriba.
     const listRef = useRef<HTMLDivElement>(null);
     const listToTop = () => listRef.current?.scrollTo({ top: 0 });
+    const chipsRef = useRef<HTMLDivElement>(null);
+
+    // Al abrir: dejar a la vista el servicio que ya viene marcado y su categoría (sin mover la página).
+    useEffect(() => {
+        const list = listRef.current;
+        const picked = list?.querySelector('[aria-pressed="true"]');
+        if (list && picked) list.scrollTop += picked.getBoundingClientRect().top - list.getBoundingClientRect().top - 48;
+        const chips = chipsRef.current;
+        const current = chips?.querySelector('[aria-pressed="true"]');
+        if (chips && current) chips.scrollLeft += current.getBoundingClientRect().left - chips.getBoundingClientRect().left - 24;
+    }, []);
 
     const toServices = (ids: string[]) => ids
         .map(id => services.find(s => s.id === id))
@@ -68,21 +81,17 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
     };
 
     const groups = useMemo(() => groupServicesByCategory(services, categoryOrder), [services, categoryOrder]);
-    const activeKey = groups.some(g => g.key === active) ? active : 'all';
-
-    // "Todos" muestra cada categoría una vez (los servicios en promo también están en su categoría).
-    const visible = groups
-        .filter(g => (activeKey === 'all' ? g.key !== PROMO_CATEGORY || groups.length === 1 : g.key === activeKey))
-        .map(g => ({ ...g, services: g.services.filter(s => serviceMatches(s, query)) }))
-        .filter(g => g.services.length > 0);
+    const active = resolveCategory(groups, chosen);
+    const searching = query.trim() !== '';
+    const visible = getVisibleGroups(groups, active, query);
 
     const chip = (key: string, label: string) => (
         <button
             key={key}
             type="button"
-            onClick={() => { setActive(key); listToTop(); }}
-            aria-pressed={activeKey === key}
-            className={`shrink-0 rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-[0.18em] transition-all ${activeKey === key
+            onClick={() => { setChosen(key); setQuery(''); listToTop(); }}
+            aria-pressed={!searching && active === key}
+            className={`shrink-0 rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-[0.18em] transition-all ${!searching && active === key
                 ? 'border-stone-800 bg-stone-800 text-cream-50'
                 : key === PROMO_CATEGORY
                     ? 'border-gold-400/60 bg-gold-500/5 text-gold-600 hover:border-gold-500'
@@ -117,8 +126,7 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
                     )}
                 </label>
                 {groups.length > 1 && (
-                    <div className={`-mx-6 mt-4 flex gap-2 overflow-x-auto px-6 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 ${hideScrollbar}`}>
-                        {chip('all', t('site.all'))}
+                    <div ref={chipsRef} className={`-mx-6 mt-4 flex gap-2 overflow-x-auto px-6 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 ${hideScrollbar}`}>
                         {groups.map(g => chip(g.key, getCategoryLabel(g.key, g.services, language, t)))}
                     </div>
                 )}
@@ -135,7 +143,7 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
                     <p className="text-sm text-stone-500">{t('site.no_results')}</p>
                     <button
                         type="button"
-                        onClick={() => { setQuery(''); setActive('all'); }}
+                        onClick={() => setQuery('')}
                         className="mt-3 text-[11px] font-bold uppercase tracking-[0.22em] text-gold-600 underline underline-offset-4"
                     >
                         {t('site.clear_search')}
@@ -175,7 +183,8 @@ export function ServiceSelection({ onContinue, initialSelected = [], onSelection
                                                     ) : null}
                                                 </span>
                                                 {description && (
-                                                    <span className="mt-1 text-[13px] leading-snug text-stone-500 line-clamp-2">{description}</span>
+                                                    // Dos líneas para no cargar la lista; completa al marcarlo.
+                                                    <span className={`mt-1 text-[13px] leading-snug text-stone-500 ${isSelected ? 'block' : 'line-clamp-2'}`}>{description}</span>
                                                 )}
                                                 {minutes > 0 && (
                                                     <span className="mt-1.5 block text-[11px] uppercase tracking-wider text-stone-400">{formatDurationLabel(minutes)}</span>

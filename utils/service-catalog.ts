@@ -31,6 +31,23 @@ export function groupServicesByCategory(services: Service[], categoryOrder: stri
         .map(key => ({ key, services: grouped[key] }));
 }
 
+/** Categoría que se está mostrando: la elegida o, si no hay o ya no existe, la primera. */
+export function resolveCategory(groups: CategoryGroup[], chosen: string | null): string | undefined {
+    return groups.some(g => g.key === chosen) ? chosen! : groups[0]?.key;
+}
+
+/**
+ * Lo que se ve en pantalla: una sola categoría por vez. Al buscar se recorren todas, cada una una vez
+ * (los servicios en promo ya aparecen en su categoría, con su precio rebajado).
+ */
+export function getVisibleGroups(groups: CategoryGroup[], activeKey: string | undefined, query: string): CategoryGroup[] {
+    if (!query.trim()) return groups.filter(g => g.key === activeKey);
+    return groups
+        .filter(g => g.key !== PROMO_CATEGORY)
+        .map(g => ({ ...g, services: g.services.filter(s => serviceMatches(s, query)) }))
+        .filter(g => g.services.length > 0);
+}
+
 /** Nombre visible de una categoría, en el idioma elegido. */
 export function getCategoryLabel(key: string, items: Service[], language: 'es' | 'en', t: (k: string) => string): string {
     if (key === PROMO_CATEGORY) return t('common.categories.promotions') || (language === 'en' ? 'Promotions' : 'Promociones');

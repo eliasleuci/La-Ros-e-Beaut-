@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Search, X } from 'lucide-react';
 import { useConfig } from '@/context/ConfigContext';
@@ -13,34 +13,46 @@ import { parseDuration } from '@/utils/date-helpers';
 import {
     PROMO_CATEGORY,
     getCategoryLabel,
-    getServiceDescription,
     getServiceName,
+    getVisibleGroups,
     groupServicesByCategory,
-    serviceMatches,
+    resolveCategory,
 } from '@/utils/service-catalog';
 
 export function TreatmentsCatalog() {
     const { services, categoryOrder, isLoaded, getServiceImage } = useConfig();
     const { t, language } = useLanguage();
     const [query, setQuery] = useState('');
-    const [active, setActive] = useState<string>('all');
+    const [chosen, setChosen] = useState<string | null>(null);
+    const filtersRef = useRef<HTMLDivElement>(null);
+    const resultsRef = useRef<HTMLDivElement>(null);
 
     const groups = useMemo(() => groupServicesByCategory(services, categoryOrder), [services, categoryOrder]);
 
-    // "Todos" muestra cada categoría una vez (los servicios en promo ya aparecen en su categoría, con su precio rebajado).
-    const visible = groups
-        .filter(g => (active === 'all' ? g.key !== PROMO_CATEGORY : g.key === active))
-        .map(g => ({ ...g, services: g.services.filter(s => serviceMatches(s, query)) }))
-        .filter(g => g.services.length > 0)
+    const active = resolveCategory(groups, chosen);
+    const searching = query.trim() !== '';
+    // Número de cada categoría en el orden de la dueña (Promociones lleva ✦).
+    const numbered = groups.filter(g => g.key !== PROMO_CATEGORY).map(g => g.key);
+
+    const visible = getVisibleGroups(groups, active, query)
         // Si alguno de la categoría tiene foto, los demás llevan el mármol de la marca para que la grilla quede pareja.
         .map(g => ({ ...g, withPhotos: g.services.some(s => getServiceImage(s.id)) }));
+
+    const showCategory = (key: string) => {
+        setChosen(key);
+        setQuery('');
+        // En el celular los filtros quedan fijos al bajar: la categoría nueva se muestra desde el principio.
+        const top = resultsRef.current?.getBoundingClientRect().top ?? 0;
+        const bottom = filtersRef.current?.getBoundingClientRect().bottom ?? 0;
+        if (top < bottom) window.scrollBy({ top: top - bottom - 24, behavior: 'instant' });
+    };
 
     const chip = (key: string, label: string) => (
         <button
             key={key}
-            onClick={() => setActive(key)}
-            aria-pressed={active === key}
-            className={`shrink-0 rounded-full border px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.18em] transition-all ${active === key
+            onClick={() => showCategory(key)}
+            aria-pressed={!searching && active === key}
+            className={`shrink-0 rounded-full border px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.18em] transition-all ${!searching && active === key
                 ? 'border-stone-800 bg-stone-800 text-cream-50'
                 : key === PROMO_CATEGORY
                     ? 'border-gold-400/60 bg-gold-500/5 text-gold-600 hover:border-gold-500'
@@ -61,7 +73,7 @@ export function TreatmentsCatalog() {
                 />
 
                 {/* Buscador + categorías */}
-                <div className="mt-10 sticky top-[72px] z-20 -mx-6 bg-cream-50/85 px-6 pb-4 pt-3 backdrop-blur-md md:static md:mx-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+                <div ref={filtersRef} className="mt-10 sticky top-[72px] z-20 -mx-6 bg-cream-50/85 px-6 pb-4 pt-3 backdrop-blur-md md:static md:mx-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
                     <label className="flex max-w-md items-center gap-3 border-b border-stone-300 pb-3 focus-within:border-gold-500 transition-colors">
                         <Search className="h-4 w-4 text-stone-400" strokeWidth={1.5} />
                         <input
@@ -78,29 +90,29 @@ export function TreatmentsCatalog() {
                         )}
                     </label>
                     <div className={`mt-5 -mx-6 flex gap-2 overflow-x-auto px-6 md:mx-0 md:flex-wrap md:px-0 ${hideScrollbar}`}>
-                        {chip('all', t('site.all'))}
                         {groups.map(g => chip(g.key, getCategoryLabel(g.key, g.services, language, t)))}
                     </div>
                 </div>
 
+                <div ref={resultsRef} className="mt-8 md:mt-14">
                 {!isLoaded ? (
-                    <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
+                    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
                         {[0, 1, 2].map(i => <div key={i} className="h-56 rounded-3xl bg-card-50/70 border border-card-200/60 animate-pulse" />)}
                     </div>
                 ) : visible.length === 0 ? (
-                    <div className="mt-14 rounded-3xl border border-dashed border-stone-300 p-12 text-center">
+                    <div className="rounded-3xl border border-dashed border-stone-300 p-12 text-center">
                         <p className="text-stone-500">{t('site.no_results')}</p>
-                        <button onClick={() => { setQuery(''); setActive('all'); }} className="mt-4 text-[11px] font-bold uppercase tracking-[0.22em] text-gold-600 underline underline-offset-4">
+                        <button onClick={() => setQuery('')} className="mt-4 text-[11px] font-bold uppercase tracking-[0.22em] text-gold-600 underline underline-offset-4">
                             {t('site.clear_search')}
                         </button>
                     </div>
                 ) : (
-                    <div className="mt-8 md:mt-14 space-y-16 md:space-y-20">
-                        {visible.map((group, index) => (
+                    <div className="space-y-16 md:space-y-20">
+                        {visible.map(group => (
                             <div key={group.key}>
                                 <div className="flex items-end gap-4 border-b border-stone-200 pb-5 md:gap-6">
                                     <span className="font-serif text-4xl italic leading-none text-gold-500/80 md:text-5xl">
-                                        {group.key === PROMO_CATEGORY ? '✦' : String(index + 1).padStart(2, '0')}
+                                        {group.key === PROMO_CATEGORY ? '✦' : String(numbered.indexOf(group.key) + 1).padStart(2, '0')}
                                     </span>
                                     <h3 className="flex-1 font-serif text-2xl leading-tight text-stone-800 md:text-4xl">
                                         {getCategoryLabel(group.key, group.services, language, t)}
@@ -124,6 +136,7 @@ export function TreatmentsCatalog() {
                         ))}
                     </div>
                 )}
+                </div>
             </div>
         </section>
     );
@@ -140,7 +153,6 @@ interface TreatmentCardProps {
 function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCardProps) {
     const { t, language } = useLanguage();
     const minutes = parseDuration(service.duration);
-    const description = getServiceDescription(service, language);
 
     return (
         <article className="group relative flex flex-col rounded-3xl border border-card-200 bg-linear-160 from-card-50 to-card-100 p-6 md:p-7 transition-all duration-300 hover:-translate-y-1 hover:border-gold-500 hover:shadow-[0_24px_50px_-28px_rgba(120,90,40,0.45)]">
@@ -160,7 +172,6 @@ function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCa
             ) : null}
             <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-gold-700">{categoryLabel}</p>
             <h4 className={`mt-3 font-serif text-xl leading-snug text-stone-800 ${showPhoto ? '' : 'pr-14'}`}>{getServiceName(service, language)}</h4>
-            {description && <p className="mt-3 text-sm leading-relaxed text-stone-700 line-clamp-3">{description}</p>}
 
             <div className="mt-auto pt-6">
                 <div className="flex items-end justify-between border-t border-card-200/80 pt-4">
