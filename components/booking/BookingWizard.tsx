@@ -32,7 +32,7 @@ export function BookingWizard({ initialServiceIds = [] }: BookingWizardProps) {
     const { t, language } = useLanguage();
     const {
         businessPhone, team, professionalBlocks, timeBlocks, isLoaded, services,
-        bookingCaps, mergeBookings, replaceDayBookings, showNotification
+        bookingCaps, mergeBookings, replaceDayBookings, replaceDayRules, showNotification
     } = useConfig();
 
     const [mounted, setMounted] = React.useState(false);
@@ -101,6 +101,7 @@ export function BookingWizard({ initialServiceIds = [] }: BookingWizardProps) {
 
         if (!result.ok) {
             if (result.freshDay) replaceDayBookings(dateStr, result.freshDay);
+            if (result.freshRules) replaceDayRules(dateStr, result.freshRules);
             if (result.reason === 'slot_taken') {
                 alert(t('booking_multi.slot_taken'));
                 setData(prev => ({ ...prev, time: null }));

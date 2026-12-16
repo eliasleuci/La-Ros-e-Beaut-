@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { formatDate } from '@/utils/date-helpers';
 import { ClinicalHistoryModal } from '@/components/staff/ClinicalHistoryModal';
+import { useBookingsAutoRefresh } from '@/components/admin/useBookingsAutoRefresh';
 
 export default function StaffPage() {
     const { team, bookings, clinicalRecords } = useConfig();
@@ -14,6 +15,7 @@ export default function StaffPage() {
     const [selectedProId, setSelectedProId] = useState<string>('');
     const [pinInput, setPinInput] = useState('');
     const [isAuthenticated, setIsAuthenticated] = useState(false);
+    useBookingsAutoRefresh(isAuthenticated);
     const [currentUser, setCurrentUser] = useState<TeamMember | null>(null);
     const [viewingHistory, setViewingHistory] = useState<Booking | null>(null);
 

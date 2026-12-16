@@ -10,6 +10,8 @@ import {
     isSlotFree,
 } from '@/utils/booking-helpers';
 
+import { useFreshConflict } from './useFreshConflict';
+
 interface EditBookingModalProps {
     booking: Booking;
     onClose: () => void;
@@ -20,6 +22,7 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
     const { team, updateBooking, services, bookings, professionalBlocks, bookingCaps } = useConfig();
     const [editingBooking, setEditingBooking] = useState<Booking>(initialBooking);
     const [isSaving, setIsSaving] = useState(false);
+    const findFreshConflict = useFreshConflict();
 
     // ── Duración y superposición ──
     const durationValue = editingBooking.durationMinutes && editingBooking.durationMinutes > 0 ? editingBooking.durationMinutes : null;
@@ -59,16 +62,32 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
         return slots;
     })();
 
-    /** Valida duración y, si hay superposición, pide confirmación (se permite sobreturno). */
-    const confirmBeforeSave = (): boolean => {
+    /** Valida duración y, si hay superposición con los turnos recién leídos, pide confirmación (se permite sobreturno). */
+    const confirmBeforeSave = async (): Promise<boolean> => {
         if (bookingCaps.extended && editingBooking.durationMinutes != null && !(editingBooking.durationMinutes > 0 && editingBooking.durationMinutes <= 720)) {
             alert('La duración debe estar entre 1 y 720 minutos (o dejarla vacía para usar la del servicio).');
             return false;
         }
-        if (scheduleChanged && conflictWarning) {
-            return window.confirm(`${conflictWarning}\n\n¿Guardar igual?`);
+        if (scheduleChanged && isActiveBooking(editingBooking)) {
+            const conflict = await findFreshConflict({
+                dateStr, time: editingBooking.time, durationMinutes: effectiveDuration, excludeIds: [editingBooking.id]
+            });
+            if (conflict) return window.confirm(`${conflict.message}\n\n¿Guardar igual?`);
         }
         return true;
+    };
+
+    /** Guarda y cierra. Si el turno cambió mientras estaba abierto, también se cierra: hay que reabrirlo ya actualizado. */
+    const save = async (): Promise<boolean> => {
+        setIsSaving(true);
+        try {
+            if (!(await confirmBeforeSave())) return false;
+            const result = await updateBooking(editingBooking, initialBooking);
+            if (result !== 'error') onClose();
+            return result === 'ok';
+        } finally {
+            setIsSaving(false);
+        }
     };
 
     // Update local state if prop changes (though usually this component is mounted conditionally)
@@ -76,24 +95,8 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
         setEditingBooking(initialBooking);
     }, [initialBooking]);
 
-    const handleSave = async () => {
-        if (!confirmBeforeSave()) return;
-        setIsSaving(true);
-        const success = await updateBooking(editingBooking);
-        if (success) {
-            onClose();
-        }
-        setIsSaving(false);
-    };
-
     const handleSaveAndAddAnother = async () => {
-        if (!confirmBeforeSave()) return;
-        setIsSaving(true);
-        const success = await updateBooking(editingBooking);
-        if (success && onSaveAndAddAnother) {
-            onSaveAndAddAnother(editingBooking);
-        }
-        setIsSaving(false);
+        if (await save()) onSaveAndAddAnother?.(editingBooking);
     };
 
     return (
@@ -394,7 +397,7 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
                         <Button
                             variant="gold"
                             fullWidth
-                            onClick={handleSave}
+                            onClick={save}
                             disabled={isSaving}
                         >
                             {isSaving ? 'GUARDANDO...' : 'GUARDAR CAMBIOS'}

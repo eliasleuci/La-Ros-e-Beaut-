@@ -1,11 +1,15 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect, useRef } from 'react';
 import { Service } from '@/components/booking/ServiceSelection';
 import { supabase } from '@/lib/supabase';
 import { Toast } from '@/components/ui/Toast';
 import { ServiceImages, fetchServiceImages, getServiceImageUrl, removeServiceImage, saveServiceImage } from '@/lib/service-images';
-import { BookingCaps, LEGACY_CAPS, detectBookingCaps, mapBookingRow, markChangesSeen, toBookingRow } from '@/lib/appointments';
+import {
+    BookingCaps, DayRules, LEGACY_CAPS, detectBookingCaps, fetchDayBookings, mapBookingRow, mapProfessionalBlockRow,
+    markChangesSeen, toBookingRow, updateBookingIfUnchanged
+} from '@/lib/appointments';
+import { formatDate, getSpainNow } from '@/utils/date-helpers';
 
 export interface FAQ {
     id: string;
@@ -144,10 +148,20 @@ interface ConfigContextType {
     mergeBookings: (rows: Booking[]) => void;
     /** Reemplaza los turnos de un día por los leídos de la base. */
     replaceDayBookings: (dateStr: string, rows: Booking[]) => void;
+    /** Reemplaza los bloqueos de un día por los leídos de la base. */
+    replaceDayRules: (dateStr: string, rules: DayRules) => void;
+    /** Relee de la base los turnos de un día y los devuelve. null si no se pudo leer. */
+    refreshDay: (dateStr: string) => Promise<Booking[] | null>;
+    /** Relee los turnos de ayer en adelante, para que un panel abierto hace horas no quede viejo. */
+    refreshBookings: () => Promise<void>;
     /** La dueña marca como vistos los cambios hechos por la clienta. */
     markChangeSeen: (ids: string[]) => Promise<void>;
-    updateBooking: (booking: Booking) => Promise<boolean>;
-    updateBookingStatus: (id: string, status: Booking['status']) => void;
+    /**
+     * Guarda un turno editado. `seen` es el turno tal como estaba al abrirlo: si mientras tanto
+     * cambió en la base no se guarda nada, se avisa y devuelve 'changed'.
+     */
+    updateBooking: (booking: Booking, seen: Booking) => Promise<'ok' | 'changed' | 'error'>;
+    updateBookingStatus: (id: string, status: Booking['status']) => Promise<void>;
     deleteBooking: (id: string) => void;
     addReview: (review: Review) => void;
     deleteReview: (id: string) => void;
@@ -381,7 +395,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                 } else {
                     // Cloud has data
                     setServices(servicesData || []);
-                    if (proBlockedData) setProfessionalBlocks(proBlockedData);
+                    if (proBlockedData) setProfessionalBlocks(proBlockedData.map(mapProfessionalBlockRow));
                     if (timeBlockedData) setTimeBlocks(timeBlockedData);
 
                     if (configData) {
@@ -615,7 +629,13 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
 
     const addProfessionalBlock = async (block: ProfessionalBlock) => {
         setProfessionalBlocks(prev => [...prev, block]);
-        await supabase.from('professional_blocks').insert(block);
+        const { error } = await supabase.from('professional_blocks')
+            .insert({ id: block.id, date: block.date, professional_id: block.professionalId });
+        if (error) {
+            console.error('❌ Error al bloquear el día de la profesional:', error);
+            setProfessionalBlocks(prev => prev.filter(b => b.id !== block.id));
+            showNotification('No se pudo guardar el bloqueo: ' + error.message, 'error');
+        }
     };
 
     const removeProfessionalBlock = async (id: string) => {
@@ -625,7 +645,12 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
 
     const addTimeBlock = async (block: TimeBlock) => {
         setTimeBlocks(prev => [...prev, block]);
-        await supabase.from('time_blocks').insert(block);
+        const { error } = await supabase.from('time_blocks').insert(block);
+        if (error) {
+            console.error('❌ Error al bloquear el horario:', error);
+            setTimeBlocks(prev => prev.filter(b => b.id !== block.id));
+            showNotification('No se pudo guardar el bloqueo: ' + error.message, 'error');
+        }
     };
 
     const removeTimeBlock = async (id: string) => {
@@ -655,7 +680,66 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         await supabase.from('team').insert(newTeam);
     };
 
-    const addBooking = async (booking: Booking): Promise<boolean> => {
+    // Guardados de turnos en curso: una relectura que se cruza con un guardado se descarta,
+    // para que una respuesta vieja no pise en pantalla lo que se acaba de cambiar.
+    const bookingWrites = useRef({ pending: 0, version: 0 });
+    const trackWrite = async <T,>(write: () => Promise<T>): Promise<T> => {
+        bookingWrites.current.pending++;
+        bookingWrites.current.version++;
+        try {
+            return await write();
+        } finally {
+            bookingWrites.current.pending--;
+            bookingWrites.current.version++;
+        }
+    };
+
+    const refreshBookings = useCallback(async () => {
+        const writes = bookingWrites.current;
+        if (writes.pending > 0) return;
+        const version = writes.version;
+        const yesterday = getSpainNow();
+        yesterday.setDate(yesterday.getDate() - 1);
+        const from = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+        try {
+            const { data, error } = await supabase.from('bookings').select('*')
+                .gte('date', from).order('date').order('id').limit(PAGE_SIZE);
+            // Si la respuesta vino cortada no se puede saber qué turnos se borraron: se deja todo como está.
+            if (error || !data || data.length >= PAGE_SIZE) return;
+            if (writes.pending > 0 || writes.version !== version) return;
+
+            const fresh = new Map<string, Booking>();
+            (data as { id: string }[]).forEach(row => fresh.set(row.id, mapBookingRow(row)));
+            setBookings(prev => {
+                const known = new Set(prev.map(b => b.id));
+                let changed = false;
+                const next = prev
+                    .filter(b => {
+                        const keep = fresh.has(b.id) || b.date.slice(0, 10) < from;
+                        if (!keep) changed = true;
+                        return keep;
+                    })
+                    .map(b => {
+                        const row = fresh.get(b.id);
+                        if (!row || JSON.stringify(row) === JSON.stringify(b)) return b;
+                        changed = true;
+                        return row;
+                    });
+                const added = [...fresh.values()].filter(b => !known.has(b.id));
+                return changed || added.length > 0 ? [...added, ...next] : prev;
+            });
+        } catch (err) {
+            console.error('No se pudieron actualizar los turnos:', err);
+        }
+    }, []);
+
+    const refreshDay = async (dateStr: string): Promise<Booking[] | null> => {
+        const rows = await fetchDayBookings(supabase, dateStr);
+        if (rows) replaceDayBookings(dateStr, rows);
+        return rows;
+    };
+
+    const addBooking = (booking: Booking): Promise<boolean> => trackWrite(async () => {
         try {
             const { error } = await supabase.from('bookings').insert(toBookingRow(booking, bookingCaps));
 
@@ -673,7 +757,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             showNotification('Error inesperado al guardar el turno.', 'error');
             return false;
         }
-    };
+    });
 
     const mergeBookings = (rows: Booking[]) => {
         if (rows.length === 0) return;
@@ -694,8 +778,33 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         ]);
     };
 
+    const replaceDayRules = (dateStr: string, rules: DayRules) => {
+        setTimeBlocks(prev => [...prev.filter(b => b.date !== dateStr), ...rules.timeBlocks]);
+        setProfessionalBlocks(prev => [...prev.filter(b => b.date !== dateStr), ...rules.professionalBlocks]);
+        setBlockedDates(prev => rules.closed
+            ? (prev.includes(dateStr) ? prev : [...prev, dateStr])
+            : prev.filter(d => d !== dateStr));
+    };
+
+    /** El turno cambió en la base mientras la dueña lo tenía en pantalla: se actualiza y se explica. */
+    const handleChangedBooking = (seen: Booking, current: Booking | null) => {
+        setBookings(prev => current
+            ? prev.map(b => b.id === seen.id ? current : b)
+            : prev.filter(b => b.id !== seen.id));
+        const name = seen.clientName.trim();
+        const now = !current
+            ? 'ya no existe: se borró desde otro lugar'
+            : current.status === 'cancelled' && seen.status !== 'cancelled'
+                ? 'ahora está CANCELADO'
+                : current.date.slice(0, 10) !== seen.date.slice(0, 10) || current.time !== seen.time
+                    ? `ahora es el ${formatDate(current.date)} a las ${current.time}`
+                    : 'tiene otro estado';
+        alert(`El turno de ${name} cambió mientras tenías el panel abierto: ${now}.\n\nNo se guardó nada, para no pisar ese cambio. La lista ya está actualizada: revísalo y, si hace falta, vuelve a hacer tu cambio.`);
+        void refreshBookings();
+    };
+
     const markChangeSeen = async (ids: string[]) => {
-        const ok = await markChangesSeen(supabase, ids);
+        const ok = await trackWrite(() => markChangesSeen(supabase, ids));
         if (ok) {
             setBookings(prev => prev.map(b => ids.includes(b.id) ? { ...b, modifiedByClient: false } : b));
         } else {
@@ -703,56 +812,54 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         }
     };
 
-    const updateBooking = async (booking: Booking): Promise<boolean> => {
-        try {
-            const { error } = await supabase.from('bookings').update({
-                client_name: booking.clientName,
-                client_phone: booking.clientPhone,
-                service_id: booking.serviceId,
-                service_name: booking.serviceName,
-                price: booking.price,
-                payment_method: booking.paymentMethod,
-                cash_amount: booking.cashAmount || (booking.paymentMethod === 'cash' ? booking.price : 0),
-                card_amount: booking.cardAmount || (booking.paymentMethod === 'card' ? booking.price : 0),
-                date: booking.date,
-                time: booking.time,
-                status: booking.status,
-                professional_id: booking.professionalId || null,
-                ...(bookingCaps.extended
-                    ? { duration_minutes: booking.durationMinutes && booking.durationMinutes > 0 ? booking.durationMinutes : null }
-                    : {})
-            }).eq('id', booking.id);
+    const updateBooking = async (booking: Booking, seen: Booking): Promise<'ok' | 'changed' | 'error'> => {
+        const result = await trackWrite(() => updateBookingIfUnchanged(supabase, seen, {
+            client_name: booking.clientName,
+            client_phone: booking.clientPhone,
+            service_id: booking.serviceId,
+            service_name: booking.serviceName,
+            price: booking.price,
+            payment_method: booking.paymentMethod,
+            cash_amount: booking.cashAmount || (booking.paymentMethod === 'cash' ? booking.price : 0),
+            card_amount: booking.cardAmount || (booking.paymentMethod === 'card' ? booking.price : 0),
+            date: booking.date,
+            time: booking.time,
+            status: booking.status,
+            professional_id: booking.professionalId || null,
+            ...(bookingCaps.extended
+                ? { duration_minutes: booking.durationMinutes && booking.durationMinutes > 0 ? booking.durationMinutes : null }
+                : {})
+        }));
 
-            if (error) {
-                console.error('❌ Error al actualizar reserva:', error);
-                showNotification('Error al actualizar el turno: ' + error.message, 'error');
-                return false;
-            } else {
-                setBookings(prev => prev.map(b => b.id === booking.id ? booking : b));
-                showNotification('¡Turno actualizado correctamente!', 'success');
-                return true;
-            }
-        } catch (err) {
-            console.error('❌ Error fatal al actualizar:', err);
-            showNotification('Error inesperado al actualizar.', 'error');
-            return false;
+        if (result.status === 'ok') {
+            setBookings(prev => prev.map(b => b.id === booking.id ? booking : b));
+            showNotification('¡Turno actualizado correctamente!', 'success');
+        } else if (result.status === 'changed') {
+            handleChangedBooking(seen, result.current);
+        } else {
+            console.error('❌ Error al actualizar reserva:', result.message);
+            showNotification('Error al actualizar el turno: ' + result.message, 'error');
         }
+        return result.status;
     };
 
     const updateBookingStatus = async (id: string, status: Booking['status']) => {
-        const previous = bookings.find(b => b.id === id)?.status;
+        const seen = bookings.find(b => b.id === id);
+        if (!seen) return;
         setBookings(prev => prev.map(b => b.id === id ? { ...b, status } : b));
-        const { error } = await supabase.from('bookings').update({ status }).eq('id', id);
-        if (error) {
-            console.error('❌ Error al cambiar el estado del turno:', error);
-            if (previous) setBookings(prev => prev.map(b => b.id === id ? { ...b, status: previous } : b));
-            showNotification('No se pudo cambiar el estado: ' + error.message, 'error');
+        const result = await trackWrite(() => updateBookingIfUnchanged(supabase, seen, { status }));
+        if (result.status === 'changed') {
+            handleChangedBooking(seen, result.current);
+        } else if (result.status === 'error') {
+            console.error('❌ Error al cambiar el estado del turno:', result.message);
+            setBookings(prev => prev.map(b => b.id === id ? { ...b, status: seen.status } : b));
+            showNotification('No se pudo cambiar el estado: ' + result.message, 'error');
         }
     };
 
     const deleteBooking = async (id: string) => {
         setBookings(prev => prev.filter(b => b.id !== id));
-        await supabase.from('bookings').delete().eq('id', id);
+        await trackWrite(async () => supabase.from('bookings').delete().eq('id', id));
     };
 
     const addReview = async (review: Review) => {
@@ -921,6 +1028,9 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             bookingsLoadError,
             mergeBookings,
             replaceDayBookings,
+            replaceDayRules,
+            refreshDay,
+            refreshBookings,
             markChangeSeen,
             updateBooking,
             updateBookingStatus,

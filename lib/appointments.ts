@@ -2,8 +2,9 @@
  * Acceso a datos de turnos y citas.
  *
  * Reglas que cumple toda operación que crea o mueve turnos:
- * 1. Justo antes de guardar se vuelven a leer de la base los turnos del día y se
- *    verifica de nuevo el horario (otra clienta pudo tomarlo mientras tanto).
+ * 1. Justo antes de guardar se vuelven a leer de la base los turnos del día y los bloqueos
+ *    (horas, día libre, día cerrado) y se verifica de nuevo el horario: otra clienta pudo
+ *    tomarlo, o la dueña pudo bloquearlo, mientras la página estaba abierta.
  * 2. Si no hay lugar o no hay profesional libre, no se guarda nada.
  * 3. Todo se guarda en UNA sola operación (insert / upsert / update), así una cita
  *    nunca queda a medio guardar o a medio mover.
@@ -60,9 +61,16 @@ export type SaveFailure =
     | 'changed'        // la cita cambió mientras la clienta la miraba (la dueña la editó, ya se canceló...)
     | 'not_supported'; // falta el SQL de reservas v2
 
+/** Bloqueos de un día, que la dueña puede cambiar en cualquier momento desde el panel. */
+export interface DayRules {
+    timeBlocks: TimeBlock[];
+    professionalBlocks: ProfessionalBlock[];
+    closed: boolean;
+}
+
 export type SaveResult =
     | { ok: true; bookings: Booking[] }
-    | { ok: false; reason: SaveFailure; freshDay?: Booking[]; message?: string };
+    | { ok: false; reason: SaveFailure; freshDay?: Booking[]; freshRules?: DayRules; message?: string };
 
 // ─── Conversión fila ↔ Booking ──────────────────────────────────────────
 
@@ -83,6 +91,11 @@ export function mapBookingRow(b: any): Booking {
         groupId: b.group_id ?? null,
         modifiedByClient: !!b.modified_by_client,
     };
+}
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+export function mapProfessionalBlockRow(b: any): ProfessionalBlock {
+    return { id: b.id, date: b.date, professionalId: b.professional_id };
 }
 
 /** Fila para insertar/actualizar. Las columnas nuevas solo se envían si existen en la base. */
@@ -138,6 +151,26 @@ export async function fetchDayBookings(client: DbClient, dateStr: string): Promi
     }
 }
 
+/** Bloqueos vigentes de un día (YYYY-MM-DD) leídos de la base. null si no se pudieron leer. */
+export async function fetchDayRules(client: DbClient, dateStr: string): Promise<DayRules | null> {
+    try {
+        const [time, pros, closed] = await Promise.all([
+            client.from('time_blocks').select('*').eq('date', dateStr),
+            client.from('professional_blocks').select('*').eq('date', dateStr),
+            client.from('app_config').select('*').eq('key', 'blocked_dates'),
+        ]);
+        if (time.error || pros.error || closed.error || !time.data || !pros.data || !closed.data) return null;
+        const closedDates: unknown = closed.data[0]?.value ? JSON.parse(closed.data[0].value) : [];
+        return {
+            timeBlocks: time.data,
+            professionalBlocks: pros.data.map(mapProfessionalBlockRow),
+            closed: Array.isArray(closedDates) && closedDates.includes(dateStr),
+        };
+    } catch {
+        return null;
+    }
+}
+
 export type AppointmentLookup =
     | { status: 'found'; root: Booking; group: Booking[] }
     | { status: 'not_found' }
@@ -167,8 +200,9 @@ export async function fetchAppointment(client: DbClient, id: string): Promise<Ap
 // ─── Verificación común ─────────────────────────────────────────────────
 
 /**
- * Relee el día de la base, verifica que [start, start + duración) esté libre (sin contar
- * `excludeIds`) y elige profesional (prefiriendo `preferredProId` si está libre).
+ * Relee el día de la base (turnos y bloqueos), verifica que [start, start + duración) esté libre
+ * (sin contar `excludeIds`) y elige profesional (prefiriendo `preferredProId` si está libre).
+ * Devuelve también la configuración con los bloqueos recién leídos.
  */
 async function verifySlot(
     client: DbClient,
@@ -178,13 +212,14 @@ async function verifySlot(
     durationMinutes: number,
     excludeIds: string[],
     preferredProId?: string
-): Promise<{ ok: true; professionalId: string } | { ok: false; reason: SaveFailure; freshDay?: Booking[] }> {
-    const freshDay = await fetchDayBookings(client, dateStr);
-    if (!freshDay) return { ok: false, reason: 'verify_error' };
+): Promise<{ ok: true; professionalId: string; config: ScheduleConfig } | Extract<SaveResult, { ok: false }>> {
+    const [freshDay, freshRules] = await Promise.all([fetchDayBookings(client, dateStr), fetchDayRules(client, dateStr)]);
+    if (!freshDay || !freshRules) return { ok: false, reason: 'verify_error' };
 
-    const ctx = { ...config, bookings: freshDay };
-    if (!isSlotFree(dateStr, startTime, durationMinutes, ctx, excludeIds)) {
-        return { ok: false, reason: 'slot_taken', freshDay };
+    const freshConfig: ScheduleConfig = { ...config, timeBlocks: freshRules.timeBlocks, professionalBlocks: freshRules.professionalBlocks };
+    const ctx = { ...freshConfig, bookings: freshDay };
+    if (freshRules.closed || !isSlotFree(dateStr, startTime, durationMinutes, ctx, excludeIds)) {
+        return { ok: false, reason: 'slot_taken', freshDay, freshRules };
     }
 
     // Si la profesional actual sigue libre en el nuevo horario, se mantiene.
@@ -194,14 +229,14 @@ async function verifySlot(
             isActiveBooking(b) &&
             !excludeIds.includes(b.id) &&
             overlaps(b, startTime, durationMinutes, config.services)
-        ) && !config.professionalBlocks.some(pb => pb.professionalId === preferredProId && pb.date === dateStr)
+        ) && !freshConfig.professionalBlocks.some(pb => pb.professionalId === preferredProId && pb.date === dateStr)
             && config.team.some(t => t.id === preferredProId);
-        if (stillFree) return { ok: true, professionalId: preferredProId };
+        if (stillFree) return { ok: true, professionalId: preferredProId, config: freshConfig };
     }
 
     const pro = pickProfessional(dateStr, startTime, durationMinutes, ctx, excludeIds);
-    if (!pro) return { ok: false, reason: 'slot_taken', freshDay };
-    return { ok: true, professionalId: pro.id };
+    if (!pro) return { ok: false, reason: 'slot_taken', freshDay, freshRules };
+    return { ok: true, professionalId: pro.id, config: freshConfig };
 }
 
 function overlaps(b: Booking, startTime: string, durationMinutes: number, services: Service[]): boolean {
@@ -318,7 +353,7 @@ export async function createAppointment(
         return { ok: false, reason: 'save_error', message: String(err) };
     }
 
-    const conflict = await conflictAfterSave(client, config, input.dateStr, input.startTime, total, ids, check.professionalId);
+    const conflict = await conflictAfterSave(client, check.config, input.dateStr, input.startTime, total, ids, check.professionalId);
     if (conflict) {
         // Otra persona guardó en el mismo instante: se cede el lugar borrando lo recién creado.
         try {
@@ -418,7 +453,7 @@ export async function changeAppointment(
     }
 
     const allIds = all.map(b => b.id);
-    const conflict = await conflictAfterSave(client, config, dateStr, startTime, total, allIds, check.professionalId);
+    const conflict = await conflictAfterSave(client, check.config, dateStr, startTime, total, allIds, check.professionalId);
     if (conflict) {
         // Otra persona guardó en el mismo instante: la cita vuelve a como estaba, en una sola operación
         // (los servicios recién añadidos quedan cancelados y después se borran).
@@ -471,6 +506,42 @@ export async function cancelAppointment(
         return { ok: false, reason: 'save_error', message: String(err) };
     }
     return { ok: true, bookings: fresh.map(b => ({ ...b, status: 'cancelled', modifiedByClient: true })) };
+}
+
+// ─── Cambios desde el panel ─────────────────────────────────────────────
+
+export type GuardedUpdate =
+    | { status: 'ok' }
+    | { status: 'changed'; current: Booking | null } // null = el turno ya no existe
+    | { status: 'error'; message: string };
+
+/**
+ * Actualiza un turno desde el panel solo si sigue como la dueña lo está viendo (mismo día, hora
+ * y estado). El panel puede llevar horas abierto: sin esta condición, corregir un precio
+ * devolvería a su horario viejo un turno que la clienta ya movió o canceló desde su link.
+ * La condición va en la misma operación que el guardado, así no queda ningún hueco entre medio.
+ */
+export async function updateBookingIfUnchanged(
+    client: DbClient,
+    seen: Booking,
+    changes: Record<string, unknown>
+): Promise<GuardedUpdate> {
+    try {
+        const query = client.from('bookings')
+            .update(changes)
+            .eq('id', seen.id)
+            .eq('date', seen.date.slice(0, 10))
+            .eq('time', seen.time);
+        const { data, error } = await (seen.status ? query.eq('status', seen.status) : query.is('status', null)).select('id');
+        if (error) return { status: 'error', message: error.message };
+        if (data && data.length > 0) return { status: 'ok' };
+
+        const { data: rows, error: readError } = await client.from('bookings').select('*').eq('id', seen.id);
+        if (readError || !rows) return { status: 'error', message: readError?.message || 'sin respuesta' };
+        return { status: 'changed', current: rows.length > 0 ? mapBookingRow(rows[0]) : null };
+    } catch (err) {
+        return { status: 'error', message: String(err) };
+    }
 }
 
 /** La dueña marca como vistos los cambios hechos por la clienta. */

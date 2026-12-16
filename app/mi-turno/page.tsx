@@ -88,7 +88,7 @@ function MiTurno() {
     const { t, language } = useLanguage();
     const {
         services, team, professionalBlocks, timeBlocks, bookings, businessPhone,
-        bookingCaps, bookingsLoaded, bookingsLoadError, mergeBookings, replaceDayBookings,
+        bookingCaps, bookingsLoaded, bookingsLoadError, mergeBookings, replaceDayBookings, replaceDayRules,
     } = useConfig();
 
     const [load, setLoad] = useState<LoadState>({ status: 'loading' });
@@ -208,6 +208,7 @@ function MiTurno() {
     // ── Guardar ──
     const handleFailure = (result: Extract<SaveResult, { ok: false }>, target: { dateStr: string; add: Service[]; sameTime: boolean }) => {
         if (result.freshDay) replaceDayBookings(target.dateStr, result.freshDay);
+        if (result.freshRules) replaceDayRules(target.dateStr, result.freshRules);
         switch (result.reason) {
             case 'slot_taken':
                 setError(t('booking_multi.slot_taken'));

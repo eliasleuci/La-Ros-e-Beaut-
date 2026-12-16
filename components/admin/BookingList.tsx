@@ -5,9 +5,10 @@ import { useConfig, Booking } from '@/context/ConfigContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { formatDate, getSlotsForDate, parseDuration } from '@/utils/date-helpers';
-import { describeScheduleConflict, findBookingService, findOverlappingBookings, formatDurationLabel, hasUnknownDuration, isSlotFree } from '@/utils/booking-helpers';
+import { describeScheduleConflict, findBookingService, findOverlappingBookings, formatDurationLabel, getBookingDuration, hasUnknownDuration, isActiveBooking, isSlotFree } from '@/utils/booking-helpers';
 import { ClinicalHistoryModal } from '../staff/ClinicalHistoryModal';
 import { EditBookingModal } from './EditBookingModal';
+import { useFreshConflict } from './useFreshConflict';
 
 export function BookingList() {
     const { bookings, deleteBooking, updateBookingStatus, team, services, addBooking, updateBooking, professionalBlocks, expenses, bookingCaps, markChangeSeen } = useConfig();
@@ -98,6 +99,32 @@ export function BookingList() {
             return false;
         }
         return true;
+    };
+
+    const findFreshConflict = useFreshConflict();
+
+    /**
+     * Relee el día justo antes de guardar. Si el turno nuevo choca con alguno que todavía no aparecía
+     * en el aviso (por ejemplo, una reserva web recién hecha), pide confirmación.
+     */
+    const confirmNewBooking = async (): Promise<boolean> => {
+        const durationMinutes = getNewBookingDuration();
+        const shown = new Set(findOverlappingBookings(newBooking.date, newBooking.time, durationMinutes, bookings, services).map(b => b.id));
+        const conflict = await findFreshConflict({ dateStr: newBooking.date, time: newBooking.time, durationMinutes });
+        if (!conflict || conflict.overlapping.every(b => shown.has(b.id))) return true;
+        return window.confirm(`${conflict.message}\n\n¿Guardar igual?`);
+    };
+
+    /** Cambia el estado. Reactivar un turno cancelado o ausente vuelve a ocupar su horario: se revisa que siga libre. */
+    const handleStatusChange = async (booking: Booking, status: Booking['status']) => {
+        if (!isActiveBooking(booking) && isActiveBooking({ status })) {
+            const conflict = await findFreshConflict({
+                dateStr: booking.date.slice(0, 10), time: booking.time,
+                durationMinutes: getBookingDuration(booking, services), excludeIds: [booking.id]
+            });
+            if (conflict && conflict.overlapping.length > 0 && !window.confirm(`${conflict.message}\n\n¿Cambiar el estado igual?`)) return;
+        }
+        await updateBookingStatus(booking.id, status);
     };
 
     // Cambios hechos por clientas desde su link que la dueña todavía no vio (agrupados por cita).
@@ -550,6 +577,10 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                 if (!validateNewBookingDuration()) return;
 
                                                 setIsSaving(true);
+                                                if (!(await confirmNewBooking())) {
+                                                    setIsSaving(false);
+                                                    return;
+                                                }
                                                 const paddedTime = newBooking.time.padStart(5, '0');
                                                 const bookingToAdd: any = {
                                                     id: crypto.randomUUID(),
@@ -601,6 +632,10 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                                 if (!validateNewBookingDuration()) return;
 
                                                 setIsSaving(true);
+                                                if (!(await confirmNewBooking())) {
+                                                    setIsSaving(false);
+                                                    return;
+                                                }
                                                 const paddedTime = newBooking.time.padStart(5, '0');
                                                 const bookingToAdd: any = {
                                                     id: crypto.randomUUID(),
@@ -897,7 +932,7 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
 
                                         <select
                                             value={booking.status || 'pending'}
-                                            onChange={(e) => updateBookingStatus(booking.id, e.target.value as any)}
+                                            onChange={(e) => handleStatusChange(booking, e.target.value as Booking['status'])}
                                             className="text-xs font-bold border border-stone-200 rounded-lg px-3 py-2 outline-none focus:border-gold-300 cursor-pointer"
                                         >
                                             <option value="pending">PENDIENTE</option>

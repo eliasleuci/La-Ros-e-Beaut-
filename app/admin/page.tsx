@@ -12,6 +12,7 @@ import { FAQManager } from '@/components/admin/FAQManager';
 import { GalleryManager } from '@/components/admin/GalleryManager';
 import { TeamManager } from '@/components/admin/TeamManager';
 import { BookingList } from '@/components/admin/BookingList';
+import { useBookingsAutoRefresh } from '@/components/admin/useBookingsAutoRefresh';
 import { ReviewManager } from '@/components/admin/ReviewManager';
 import { ExpenseManager } from '@/components/admin/ExpenseManager';
 import { ClientSearch } from '@/components/admin/ClientSearch';
@@ -20,6 +21,7 @@ export default function AdminPage() {
     const { services, businessPhone, instagramLink, categoryOrder, adminPin, updateServices, updatePhone, updateInstagramLink, updateCategoryOrder, serviceImagesEnabled, getServiceImage, updateServiceImage } = useConfig();
 
     const [isAuthenticated, setIsAuthenticated] = useState(false);
+    useBookingsAutoRefresh(isAuthenticated);
     const [pinInput, setPinInput] = useState('');
     const [editingService, setEditingService] = useState<Service | null>(null);
     const [isCreating, setIsCreating] = useState(false);
