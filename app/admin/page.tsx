@@ -5,6 +5,7 @@ import { useConfig } from '@/context/ConfigContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { ServiceEditor } from '@/components/admin/ServiceEditor';
+import { ServicePhoto } from '@/components/admin/ServicePhoto';
 import { Service } from '@/components/booking/ServiceSelection';
 import { DateBlocker } from '@/components/admin/DateBlocker';
 import { FAQManager } from '@/components/admin/FAQManager';
@@ -16,7 +17,7 @@ import { ExpenseManager } from '@/components/admin/ExpenseManager';
 import { ClientSearch } from '@/components/admin/ClientSearch';
 
 export default function AdminPage() {
-    const { services, businessPhone, instagramLink, categoryOrder, adminPin, updateServices, updatePhone, updateInstagramLink, updateCategoryOrder } = useConfig();
+    const { services, businessPhone, instagramLink, categoryOrder, adminPin, updateServices, updatePhone, updateInstagramLink, updateCategoryOrder, serviceImagesEnabled, getServiceImage, updateServiceImage } = useConfig();
 
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [pinInput, setPinInput] = useState('');
@@ -99,6 +100,7 @@ export default function AdminPage() {
     const handleDeleteService = (id: string) => {
         if (confirm('¿Seguro que quieres eliminar este servicio?')) {
             updateServices(services.filter(s => s.id !== id));
+            if (getServiceImage(id)) updateServiceImage(id, null);
             setShowServices(true);
         }
     };
@@ -386,8 +388,9 @@ export default function AdminPage() {
                                                     <div className="grid grid-cols-1 gap-3 animate-in fade-in slide-in-from-top-2 duration-300">
                                                         {items.map(service => (
                                                             <div key={service.id} className="bg-stone-50 p-5 rounded-2xl border border-stone-100 hover:bg-white hover:border-gold-200 hover:shadow-sm transition-all group">
-                                                                <div className="flex justify-between items-center">
-                                                                    <div>
+                                                                <div className="flex flex-wrap justify-between items-center gap-4 sm:flex-nowrap">
+                                                                    {serviceImagesEnabled && <ServicePhoto service={service} />}
+                                                                    <div className="min-w-[7rem] flex-1">
                                                                         <h4 className="font-serif font-bold text-lg text-stone-800 tracking-tight">{service.name}</h4>
                                                                         <p className="text-[#C5A02E] font-bold text-sm mt-0.5">€{service.price.toLocaleString()}</p>
                                                                     </div>

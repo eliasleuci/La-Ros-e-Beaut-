@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Service } from '@/components/booking/ServiceSelection';
 import { supabase } from '@/lib/supabase';
 import { Toast } from '@/components/ui/Toast';
+import { ServiceImages, fetchServiceImages, getServiceImageUrl, removeServiceImage, saveServiceImage } from '@/lib/service-images';
 import { BookingCaps, LEGACY_CAPS, detectBookingCaps, mapBookingRow, markChangesSeen, toBookingRow } from '@/lib/appointments';
 
 export interface FAQ {
@@ -114,6 +115,12 @@ interface ConfigContextType {
     expenseCategories: ExpenseCategory[];
     expenses: Expense[];
     updateServices: (services: Service[]) => void;
+    /** false si todavía no se corrió el SQL de fotos: el panel no ofrece subirlas. */
+    serviceImagesEnabled: boolean;
+    /** Dirección de la foto de un servicio, si tiene. */
+    getServiceImage: (serviceId: string) => string | undefined;
+    /** Guarda la foto nueva de un servicio, o la quita (null). */
+    updateServiceImage: (serviceId: string, photo: Blob | null) => Promise<boolean>;
     updatePhone: (phone: string) => void;
     updateInstagramLink: (link: string) => void;
     updateCategoryOrder: (order: string[]) => void;
@@ -318,6 +325,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     const clearNotification = () => setNotification(null);
 
     const [isLoaded, setIsLoaded] = useState(false);
+    // null = la base no tiene las fotos activadas
+    const [serviceImages, setServiceImages] = useState<ServiceImages | null>(null);
     const [bookingCaps, setBookingCaps] = useState<BookingCaps>(LEGACY_CAPS);
     const [bookingsLoaded, setBookingsLoaded] = useState(false);
     const [bookingsLoadError, setBookingsLoadError] = useState(false);
@@ -334,12 +343,15 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                     { data: configData },
                     { data: proBlockedData },
                     { data: timeBlockedData },
+                    serviceImagesData,
                 ] = await Promise.all([
                     supabase.from('services').select('*').order('sort_order', { ascending: true }),
                     supabase.from('app_config').select('*'),
                     supabase.from('professional_blocks').select('*'),
                     supabase.from('time_blocks').select('*'),
+                    fetchServiceImages(supabase),
                 ]);
+                setServiceImages(serviceImagesData);
 
                 // Improved Cloud-Ready check:
                 const cloudIsInitialized = (configData && configData.length > 0);
@@ -526,6 +538,31 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             console.error('❌ Error inesperado en updateServices:', err);
             alert('Ocurrió un error inesperado al guardar los servicios.');
         }
+    };
+
+    const getServiceImage = (serviceId: string) => {
+        const path = serviceImages?.[serviceId];
+        return path ? getServiceImageUrl(supabase, path) : undefined;
+    };
+
+    const updateServiceImage = async (serviceId: string, photo: Blob | null): Promise<boolean> => {
+        const previousPath = serviceImages?.[serviceId];
+        const result = photo
+            ? await saveServiceImage(supabase, serviceId, photo, previousPath)
+            : await removeServiceImage(supabase, serviceId, previousPath);
+        if (!result.ok) {
+            console.error('Error al guardar la foto del servicio:', result.message);
+            showNotification('No se pudo guardar la foto: ' + result.message, 'error');
+            return false;
+        }
+        setServiceImages(prev => {
+            const next = { ...prev };
+            if (result.path) next[serviceId] = result.path;
+            else delete next[serviceId];
+            return next;
+        });
+        showNotification(photo ? 'Foto guardada' : 'Foto quitada', 'success');
+        return true;
     };
 
     const updatePhone = async (phone: string) => {
@@ -862,6 +899,9 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             expenseCategories,
             expenses,
             updateServices,
+            serviceImagesEnabled: serviceImages !== null,
+            getServiceImage,
+            updateServiceImage,
             updatePhone,
             updateInstagramLink,
             updateCategoryOrder,

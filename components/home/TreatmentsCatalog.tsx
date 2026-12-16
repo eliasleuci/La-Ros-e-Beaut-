@@ -20,7 +20,7 @@ import {
 } from '@/utils/service-catalog';
 
 export function TreatmentsCatalog() {
-    const { services, categoryOrder, isLoaded } = useConfig();
+    const { services, categoryOrder, isLoaded, getServiceImage } = useConfig();
     const { t, language } = useLanguage();
     const [query, setQuery] = useState('');
     const [active, setActive] = useState<string>('all');
@@ -31,7 +31,9 @@ export function TreatmentsCatalog() {
     const visible = groups
         .filter(g => (active === 'all' ? g.key !== PROMO_CATEGORY : g.key === active))
         .map(g => ({ ...g, services: g.services.filter(s => serviceMatches(s, query)) }))
-        .filter(g => g.services.length > 0);
+        .filter(g => g.services.length > 0)
+        // Si alguno de la categoría tiene foto, los demás llevan el mármol de la marca para que la grilla quede pareja.
+        .map(g => ({ ...g, withPhotos: g.services.some(s => getServiceImage(s.id)) }));
 
     const chip = (key: string, label: string) => (
         <button
@@ -112,6 +114,8 @@ export function TreatmentsCatalog() {
                                         <TreatmentCard
                                             key={`${group.key}-${service.id}`}
                                             service={service}
+                                            photo={getServiceImage(service.id)}
+                                            showPhoto={group.withPhotos}
                                             categoryLabel={getCategoryLabel(service.category || 'Otros', [service], language, t)}
                                         />
                                     ))}
@@ -125,18 +129,37 @@ export function TreatmentsCatalog() {
     );
 }
 
-function TreatmentCard({ service, categoryLabel }: { service: Service; categoryLabel: string }) {
+interface TreatmentCardProps {
+    service: Service;
+    categoryLabel: string;
+    photo?: string;
+    /** Reservar el espacio de la foto aunque este servicio no tenga. */
+    showPhoto: boolean;
+}
+
+function TreatmentCard({ service, categoryLabel, photo, showPhoto }: TreatmentCardProps) {
     const { t, language } = useLanguage();
     const minutes = parseDuration(service.duration);
     const description = getServiceDescription(service, language);
 
     return (
         <article className="group relative flex flex-col rounded-3xl border border-stone-200/70 bg-white p-6 md:p-7 transition-all duration-300 hover:-translate-y-1 hover:border-gold-400/50 hover:shadow-[0_24px_50px_-28px_rgba(120,90,40,0.45)]">
+            {showPhoto && (
+                <div className="-mx-6 -mt-6 mb-6 aspect-[4/3] overflow-hidden rounded-t-3xl bg-cream-100 md:-mx-7 md:-mt-7">
+                    <img
+                        src={photo || '/branding/marble-bg.png'}
+                        alt={photo ? getServiceName(service, language) : ''}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                    />
+                </div>
+            )}
             {service.promo_price ? (
-                <span className="absolute right-5 top-5 rounded-full bg-gold-500 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-white">Promo</span>
+                <span className="absolute right-5 top-5 z-[1] rounded-full bg-gold-500 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-white">Promo</span>
             ) : null}
             <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-gold-600/90">{categoryLabel}</p>
-            <h4 className="mt-3 pr-14 font-serif text-xl leading-snug text-stone-800">{getServiceName(service, language)}</h4>
+            <h4 className={`mt-3 font-serif text-xl leading-snug text-stone-800 ${showPhoto ? '' : 'pr-14'}`}>{getServiceName(service, language)}</h4>
             {description && <p className="mt-3 text-sm leading-relaxed text-stone-500 line-clamp-3">{description}</p>}
 
             <div className="mt-auto pt-6">
