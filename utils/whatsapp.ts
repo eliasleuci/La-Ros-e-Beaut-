@@ -1,9 +1,16 @@
 import { formatDate } from "./date-helpers";
 
-function buildLink(phone: string, message: string): string {
+/**
+ * Enlace de WhatsApp con un mensaje ya escrito.
+ * Va directo a api.whatsapp.com: el enlace corto wa.me redirige ahí y en el camino
+ * cambia cada emoji por "�".
+ */
+export function whatsappMessageLink(phone: string, message: string): string {
     const cleanPhone = phone.replace(/\D/g, '');
-    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+    return `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`;
 }
+
+const buildLink = whatsappMessageLink;
 
 export function createWhatsAppLink(
     phone: string,

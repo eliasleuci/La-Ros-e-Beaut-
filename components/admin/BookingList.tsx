@@ -9,6 +9,7 @@ import { describeScheduleConflict, findOverlappingBookings, formatDurationLabel,
 import { ClinicalHistoryModal } from '../staff/ClinicalHistoryModal';
 import { EditBookingModal } from './EditBookingModal';
 import { useFreshConflict } from './useFreshConflict';
+import { whatsappMessageLink } from '@/utils/whatsapp';
 
 export function BookingList() {
     const { bookings, deleteBooking, updateBookingStatus, team, services, addBooking, updateBooking, professionalBlocks, expenses, bookingCaps, markChangeSeen } = useConfig();
@@ -198,7 +199,7 @@ En cuanto al pago, por favor ten en cuenta:
 
 Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
 
-        return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+        return whatsappMessageLink(phone, message);
     };
 
     const handlePrint = () => {
