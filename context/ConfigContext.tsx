@@ -11,6 +11,12 @@ import {
 } from '@/lib/appointments';
 import { formatDate, getSpainNow } from '@/utils/date-helpers';
 
+/** Los turnos leídos con select('*') traen las columnas del SQL de reservas v2 si ya se corrió. */
+function rowsHaveExtendedColumns(rows: unknown[] | null | undefined): boolean {
+    const row = rows?.[0];
+    return !!row && typeof row === 'object' && ['duration_minutes', 'group_id', 'modified_by_client'].every(c => c in row);
+}
+
 export interface FAQ {
     id: string;
     question: string; // ES
@@ -437,7 +443,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                     { data: expensesData },
                     capsResult
                 ]) => {
-                    setBookingCaps(capsResult);
+                    // Si la consulta de columnas falló por la red pero los turnos llegaron con las columnas nuevas, valen igual.
+                    setBookingCaps(capsResult.extended || rowsHaveExtendedColumns(bookingsData) ? { extended: true } : capsResult);
                     if (faqsData) setFaqs(faqsData);
                     if (teamData) setTeam(teamData);
 
@@ -706,6 +713,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                 .gte('date', from).order('date').order('id').limit(PAGE_SIZE);
             // Si la respuesta vino cortada no se puede saber qué turnos se borraron: se deja todo como está.
             if (error || !data || data.length >= PAGE_SIZE) return;
+            // Un corte al abrir el panel no lo deja sin duración ni avisos: se corrige en la próxima actualización.
+            if (rowsHaveExtendedColumns(data)) setBookingCaps(caps => (caps.extended ? caps : { extended: true }));
             if (writes.pending > 0 || writes.version !== version) return;
 
             const fresh = new Map<string, Booking>();

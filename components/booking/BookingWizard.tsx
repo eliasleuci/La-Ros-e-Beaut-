@@ -6,6 +6,7 @@ import { ServiceSelection, Service } from './ServiceSelection';
 import { Calendar } from './Calendar';
 import { ContactForm } from './ContactForm';
 import { createWhatsAppLink } from '@/utils/whatsapp';
+import { shareableOrigin } from '@/utils/site';
 import { useConfig } from '@/context/ConfigContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { minutesFromMidnight, toSpainDateString, isWeekend } from '@/utils/date-helpers';
@@ -128,7 +129,7 @@ export function BookingWizard({ initialServiceIds = [] }: BookingWizardProps) {
                 : undefined,
             clientName: name,
             manageUrl: bookingCaps.extended
-                ? `${window.location.origin}/mi-turno?id=${result.bookings[0].id}`
+                ? `${shareableOrigin()}/mi-turno?id=${result.bookings[0].id}`
                 : undefined,
         }, language);
 

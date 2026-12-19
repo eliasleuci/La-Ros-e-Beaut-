@@ -49,7 +49,9 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
         }
     };
 
-    const field = 'w-full border-0 border-b border-stone-300 bg-transparent px-0 py-3 text-[15px] text-stone-800 placeholder:text-stone-400 transition-colors focus:border-gold-500 focus:outline-none focus:ring-0';
+    // Sin ancho: cada campo pone el suyo (w-full junto a otro ancho dejaba el número en 0 px).
+    const fieldBase = 'border-0 border-b border-stone-300 bg-transparent px-0 py-3 text-[15px] text-stone-800 placeholder:text-stone-400 transition-colors focus:border-gold-500 focus:outline-none focus:ring-0';
+    const field = `${fieldBase} w-full`;
     const label = 'block text-[10px] font-bold uppercase tracking-[0.25em] text-stone-500';
 
     return (
@@ -95,7 +97,7 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
                             value={countryCode}
                             onChange={(e) => setCountryCode(e.target.value)}
                             aria-label={t('contact.phone_label')}
-                            className={`${field} w-[104px] shrink-0 cursor-pointer text-sm font-medium`}
+                            className={`${fieldBase} w-[104px] shrink-0 cursor-pointer text-sm font-medium`}
                         >
                             <option value="+34">ES +34</option>
                             <option value="">OTRO</option>
@@ -111,7 +113,7 @@ export function ContactForm({ onSubmit, onBack }: ContactFormProps) {
                             id="phone"
                             required
                             autoComplete="tel-national"
-                            className={`${field} min-w-0 flex-1`}
+                            className={`${fieldBase} min-w-0 flex-1`}
                             placeholder={t('contact.phone_placeholder')}
                             value={phone}
                             onChange={(e) => {
