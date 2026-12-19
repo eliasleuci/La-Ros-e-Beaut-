@@ -12,7 +12,7 @@ import { useFreshConflict } from './useFreshConflict';
 import { whatsappMessageLink } from '@/utils/whatsapp';
 
 export function BookingList() {
-    const { bookings, deleteBooking, updateBookingStatus, team, services, addBooking, updateBooking, professionalBlocks, expenses, bookingCaps, markChangeSeen } = useConfig();
+    const { bookings, deleteBooking, updateBookingStatus, team, services, activeServices, addBooking, updateBooking, professionalBlocks, expenses, bookingCaps, markChangeSeen } = useConfig();
     const [filterStatus, setFilterStatus] = useState<string>('all');
     const [isSummaryOpen, setIsSummaryOpen] = useState(false);
     const [selectedSummaryDate, setSelectedSummaryDate] = useState(new Date().toISOString().split('T')[0]);
@@ -452,7 +452,7 @@ Te esperamos en 📍Shay Beauty Clinic. Av Nabeul 14`;
                                             className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-white mb-2"
                                         >
                                             <option value="custom">-- Servicio Personalizado / Otro --</option>
-                                            {services.map(s => (
+                                            {activeServices.map(s => (
                                                 <option key={s.id} value={s.id}>{s.name} (€{s.promo_price || s.price})</option>
                                             ))}
                                         </select>

@@ -20,7 +20,7 @@ import {
 } from '@/utils/service-catalog';
 
 export function TreatmentsCatalog() {
-    const { services, categoryOrder, isLoaded, getServiceImage } = useConfig();
+    const { activeServices: services, categoryOrder, isLoaded, getServiceImage } = useConfig();
     const { t, language } = useLanguage();
     const [query, setQuery] = useState('');
     const [chosen, setChosen] = useState<string | null>(null);

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState, useEffect, useRef } from 'react';
 import { Service } from '@/components/booking/ServiceSelection';
 import { supabase } from '@/lib/supabase';
 import { Toast } from '@/components/ui/Toast';
@@ -16,6 +16,9 @@ function rowsHaveExtendedColumns(rows: unknown[] | null | undefined): boolean {
     const row = rows?.[0];
     return !!row && typeof row === 'object' && ['duration_minutes', 'group_id', 'modified_by_client'].every(c => c in row);
 }
+
+/** Servicios que la dueña borró: una fila de app_config por servicio (ver removeService). */
+const HIDDEN_SERVICE_KEY = 'hidden_service:';
 
 export interface FAQ {
     id: string;
@@ -108,7 +111,10 @@ export interface TimeBlock {
 }
 
 interface ConfigContextType {
+    /** Todos, también los borrados: los turnos que ya los usan necesitan su nombre y su duración. */
     services: Service[];
+    /** Los que se pueden ver y elegir (sin los borrados). */
+    activeServices: Service[];
     businessPhone: string;
     instagramLink: string;
     categoryOrder: string[];
@@ -125,6 +131,8 @@ interface ConfigContextType {
     expenseCategories: ExpenseCategory[];
     expenses: Expense[];
     updateServices: (services: Service[]) => void;
+    /** Borra un servicio de la web y del panel sin tocar los turnos que lo usan. */
+    removeService: (serviceId: string) => Promise<boolean>;
     /** false si todavía no se corrió el SQL de fotos: el panel no ofrece subirlas. */
     serviceImagesEnabled: boolean;
     /** Dirección de la foto de un servicio, si tiene. */
@@ -297,6 +305,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         }
         return [];
     });
+    const [hiddenServiceIds, setHiddenServiceIds] = useState<string[]>([]);
+    const activeServices = useMemo(() => services.filter(s => !hiddenServiceIds.includes(s.id)), [services, hiddenServiceIds]);
     const [businessPhone, setBusinessPhone] = useState(() => {
         if (typeof window === 'undefined') return DEFAULT_PHONE;
         const saved = localStorage.getItem('estetica_phone');
@@ -415,6 +425,9 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                         if (instagramVal) setInstagramLink(instagramVal);
                         if (categoryOrderVal) setCategoryOrder(JSON.parse(categoryOrderVal));
                         if (blockedDatesVal) setBlockedDates(JSON.parse(blockedDatesVal));
+                        setHiddenServiceIds(configData
+                            .filter((c: { key: string }) => c.key.startsWith(HIDDEN_SERVICE_KEY))
+                            .map((c: { key: string }) => c.key.slice(HIDDEN_SERVICE_KEY.length)));
                     }
                 }
 
@@ -494,45 +507,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         // Keep localStorage as a rescue fallback, but cloud is primary
         localStorage.setItem('estetica_services', JSON.stringify(newServices));
 
-        console.log('🔄 Sincronizando servicios con una estrategia diferencial...');
-
         try {
-            // 1. Obtener IDs actuales en la BD para saber cuáles borrar
-            const { data: currentDbServices, error: fetchError } = await supabase.from('services').select('id');
-
-            if (fetchError) {
-                console.error('❌ Error al obtener servicios actuales:', fetchError);
-                return;
-            }
-
-            const currentIds = currentDbServices?.map((s: { id: string }) => s.id) || [];
-            const newIds = newServices.map(s => s.id);
-
-            // 2. Identificar IDs que ya no existen (para borrar)
-            const idsToDelete = currentIds.filter((id: string) => !newIds.includes(id));
-
-            console.log('📊 DIAGNÓSTICO DE SINCRONIZACIÓN:');
-            console.log('   - IDs en Base de Datos:', currentIds);
-            console.log('   - IDs en Nuevo Estado:', newIds);
-            console.log('   - IDs Detectados para Borrar:', idsToDelete);
-
-            // 3. Borrar solo los servicios removidos
-            if (idsToDelete.length > 0) {
-                console.log('🗑️ Intentando eliminar servicios:', idsToDelete);
-                const { error: deleteError, count } = await supabase
-                    .from('services')
-                    .delete({ count: 'exact' }) // Request count of deleted rows
-                    .in('id', idsToDelete);
-
-                if (deleteError) {
-                    console.error('❌ Error al eliminar servicios:', deleteError);
-                    alert('⚠️ No se pudieron eliminar algunos servicios. Error: ' + deleteError.message);
-                } else {
-                    console.log(`✅ Servicios eliminados correctamente. Registros afectados: ${count}`);
-                }
-            }
-
-            // 4. Actualizar o Insertar los servicios actuales (Upsert)
+            // Solo guarda: borrar es aparte (removeService), para que un panel viejo no quite servicios que no conoce.
             if (newServices.length > 0) {
                 console.log('💾 Intentando guardar en Supabase:', newServices);
                 const { error: upsertError, data: upsertData } = await supabase
@@ -548,7 +524,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                 }
             }
 
-            // 5. RE-FETCH FINAL (Para asegurar que lo que ve el usuario es lo real)
+            // Se relee para que lo que ve la dueña sea lo que quedó guardado
             const { data: finalData } = await supabase.from('services').select('*').order('sort_order', { ascending: true });
             if (finalData) {
                 console.log('🔄 Sincronización final: actualizando estado local desde DB');
@@ -559,6 +535,38 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             console.error('❌ Error inesperado en updateServices:', err);
             alert('Ocurrió un error inesperado al guardar los servicios.');
         }
+    };
+
+    /**
+     * La base no deja quitar un servicio con turnos, y sin él esos turnos perderían su duración en la agenda.
+     * Por eso "borrar" lo marca como oculto y la fila del servicio queda.
+     */
+    const removeService = async (serviceId: string): Promise<boolean> => {
+        const { error } = await supabase
+            .from('app_config')
+            .upsert({ key: HIDDEN_SERVICE_KEY + serviceId, value: 'true' }, { onConflict: 'key' });
+        if (error) {
+            console.error('Error al borrar el servicio:', error);
+            showNotification('No se pudo borrar el servicio. Intenta de nuevo.', 'error');
+            return false;
+        }
+        setHiddenServiceIds(prev => prev.includes(serviceId) ? prev : [...prev, serviceId]);
+        showNotification('Servicio borrado', 'success');
+
+        const photoPath = serviceImages?.[serviceId];
+        if (photoPath) {
+            const result = await removeServiceImage(supabase, serviceId, photoPath);
+            if (result.ok) {
+                setServiceImages(prev => {
+                    const next = { ...prev };
+                    delete next[serviceId];
+                    return next;
+                });
+            } else {
+                console.error('El servicio se borró pero su foto no:', result.message);
+            }
+        }
+        return true;
     };
 
     const getServiceImage = (serviceId: string) => {
@@ -999,6 +1007,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     return (
         <ConfigContext.Provider value={{
             services,
+            activeServices,
             businessPhone,
             instagramLink,
             categoryOrder,
@@ -1015,6 +1024,7 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             expenseCategories,
             expenses,
             updateServices,
+            removeService,
             serviceImagesEnabled: serviceImages !== null,
             getServiceImage,
             updateServiceImage,

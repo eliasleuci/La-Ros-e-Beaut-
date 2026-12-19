@@ -32,7 +32,7 @@ interface BookingWizardProps {
 export function BookingWizard({ initialServiceIds = [] }: BookingWizardProps) {
     const { t, language } = useLanguage();
     const {
-        businessPhone, team, professionalBlocks, timeBlocks, isLoaded, services,
+        businessPhone, team, professionalBlocks, timeBlocks, isLoaded, services, activeServices,
         bookingCaps, mergeBookings, replaceDayBookings, replaceDayRules, showNotification
     } = useConfig();
 
@@ -55,7 +55,7 @@ export function BookingWizard({ initialServiceIds = [] }: BookingWizardProps) {
     const [draftTime, setDraftTime] = useState<string | null>(null);
 
     const linkedServices = initialServiceIds
-        .map(id => services.find(s => s.id === id))
+        .map(id => activeServices.find(s => s.id === id))
         .filter((s): s is Service => !!s);
     const pickedServices = draftServices ?? linkedServices;
 

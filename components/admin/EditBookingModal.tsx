@@ -20,7 +20,7 @@ interface EditBookingModalProps {
 }
 
 export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAddAnother }: EditBookingModalProps) {
-    const { team, updateBooking, services, bookings, professionalBlocks, bookingCaps } = useConfig();
+    const { team, updateBooking, services, activeServices, bookings, professionalBlocks, bookingCaps } = useConfig();
     const [editingBooking, setEditingBooking] = useState<Booking>(initialBooking);
     const [isSaving, setIsSaving] = useState(false);
     const findFreshConflict = useFreshConflict();
@@ -28,6 +28,8 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
     // ── Duración y superposición ──
     const durationValue = editingBooking.durationMinutes && editingBooking.durationMinutes > 0 ? editingBooking.durationMinutes : null;
     const linkedService = findBookingService(editingBooking, services);
+    // Un servicio borrado solo se puede elegir si el turno ya lo tenía.
+    const serviceOptions = services.filter(s => s.id === initialBooking.serviceId || activeServices.includes(s));
     const serviceMinutes = linkedService ? parseDuration(linkedService.duration) : 0;
     const effectiveDuration = (bookingCaps.extended && durationValue) || (serviceMinutes > 0 ? serviceMinutes : DEFAULT_BOOKING_MINUTES);
     const dateStr = editingBooking.date.slice(0, 10);
@@ -180,7 +182,7 @@ export function EditBookingModal({ booking: initialBooking, onClose, onSaveAndAd
                                 className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-white mb-2"
                             >
                                 <option value="custom">-- Servicio Personalizado / Otro --</option>
-                                {services.map(s => (
+                                {serviceOptions.map(s => (
                                     <option key={s.id} value={s.id}>{s.name} (€{s.promo_price || s.price})</option>
                                 ))}
                             </select>

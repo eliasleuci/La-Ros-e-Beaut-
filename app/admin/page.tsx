@@ -18,7 +18,7 @@ import { ExpenseManager } from '@/components/admin/ExpenseManager';
 import { ClientSearch } from '@/components/admin/ClientSearch';
 
 export default function AdminPage() {
-    const { services, businessPhone, instagramLink, categoryOrder, adminPin, updateServices, updatePhone, updateInstagramLink, updateCategoryOrder, serviceImagesEnabled, getServiceImage, updateServiceImage } = useConfig();
+    const { services, activeServices, businessPhone, instagramLink, categoryOrder, adminPin, updateServices, removeService, updatePhone, updateInstagramLink, updateCategoryOrder, serviceImagesEnabled } = useConfig();
 
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     useBookingsAutoRefresh(isAuthenticated);
@@ -100,9 +100,9 @@ export default function AdminPage() {
     };
 
     const handleDeleteService = (id: string) => {
-        if (confirm('¿Seguro que quieres eliminar este servicio?')) {
-            updateServices(services.filter(s => s.id !== id));
-            if (getServiceImage(id)) updateServiceImage(id, null);
+        const name = services.find(s => s.id === id)?.name.trim();
+        if (confirm(`¿Seguro que quieres borrar "${name}"?\n\nDeja de aparecer en la web y en el panel. Los turnos que ya lo tienen no cambian.`)) {
+            removeService(id);
             setShowServices(true);
         }
     };
@@ -132,7 +132,7 @@ export default function AdminPage() {
         if (serviceIndex === -1) return;
 
         const currentService = services[serviceIndex];
-        const categoryServices = services.filter(s => s.category === currentService.category);
+        const categoryServices = activeServices.filter(s => s.category === currentService.category);
         const indexInCategory = categoryServices.findIndex(s => s.id === serviceId);
 
         if (direction === 'up' && indexInCategory > 0) {
@@ -183,7 +183,7 @@ export default function AdminPage() {
     };
 
     // Group services by category
-    const servicesByCategory = services.reduce((acc, s) => {
+    const servicesByCategory = activeServices.reduce((acc, s) => {
         if (s.promo_price) {
             const promoKey = 'VIRTUAL_PROMO';
             if (!acc[promoKey]) acc[promoKey] = [];

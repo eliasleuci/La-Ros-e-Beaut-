@@ -43,7 +43,7 @@ interface ServiceSelectionProps {
 }
 
 export function ServiceSelection({ onContinue, initialSelected = [], onSelectionChange, hiddenIds = [], title, subtitle }: ServiceSelectionProps) {
-    const { services: allServices, categoryOrder } = useConfig();
+    const { activeServices: allServices, categoryOrder } = useConfig();
     const services = hiddenIds.length > 0 ? allServices.filter(s => !hiddenIds.includes(s.id)) : allServices;
     const { t, language } = useLanguage();
     const [query, setQuery] = useState('');
